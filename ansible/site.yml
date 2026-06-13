@@ -7,3 +7,9 @@
     - name: Disable swap now
       command: swapoff -a
       changed_when: false
+
+    - name: Disable swap permanently
+      replace:
+        path: /etc/fstab
+        regexp: '^([^#].*\sswap\s.*)$'
+        replace: '# \1'
