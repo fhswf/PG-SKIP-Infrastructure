@@ -1,1 +1,4 @@
-# Makefile
+.PHONY: bootstrap
+
+bootstrap:
+	./bootstrap.sh
