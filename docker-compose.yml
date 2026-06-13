@@ -1,0 +1,25 @@
+services:
+  skip-tools:
+    build: .
+    image: skip-tools
+    container_name: skip-tools
+    stdin_open: true
+    tty: true
+    privileged: true  # für eduVPN
+
+    volumes:
+      # Projektverzeichnis
+      - .:/workspace
+
+      # Host-SSH-Verzeichnis nur lesbar bereitstellen
+      #- ${HOME}/.ssh:/host-ssh:ro
+      #- ${HOME}/.ssh:/root/.ssh:ro
+      - ${HOME}/.ssh/id_ed25519_skip:/root/.ssh/id_ed25519_skip:ro
+      - ${HOME}/.ssh/known_hosts:/root/.ssh/known_hosts:ro
+      # kubeconfig (optional)
+      - ./.kube/config:/root/.kube/config:ro
+
+    working_dir: /workspace
+
+    # Linux-Hosts
+    network_mode: host
