@@ -1,0 +1,9 @@
+---
+- name: Provision single-node k3s
+  hosts: server
+  become: true
+
+  tasks:
+    - name: Disable swap now
+      command: swapoff -a
+      changed_when: false
