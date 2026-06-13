@@ -5,21 +5,22 @@ services:
     container_name: skip-tools
     stdin_open: true
     tty: true
-    privileged: true  # für eduVPN
+    privileged: true  # für EduVPN
 
     volumes:
-      # Projektverzeichnis
+      # Projektverzeichnis einbinden
       - .:/workspace
 
-      # Host-SSH-Verzeichnis nur lesbar bereitstellen
-      #- ${HOME}/.ssh:/host-ssh:ro
-      #- ${HOME}/.ssh:/root/.ssh:ro
+      # Nur benötigte SSH-Dateien mounten (read-only)
+      # Private Key für Zugriff auf den FH-Server
       - ${HOME}/.ssh/id_ed25519_skip:/root/.ssh/id_ed25519_skip:ro
+      # Bekannte Hosts für Host-Key-Verifikation
       - ${HOME}/.ssh/known_hosts:/root/.ssh/known_hosts:ro
-      # kubeconfig (optional)
-      - ./.kube/config:/root/.kube/config:ro
+
+      # kubeconfig — Kommentar entfernen sobald "make bootstrap" ausgeführt wurde
+      # - ./kubeconfig:/root/.kube/config:ro
 
     working_dir: /workspace
 
-    # Linux-Hosts
+    # Erforderlich damit EduVPN-Routing im Container funktioniert
     network_mode: host
