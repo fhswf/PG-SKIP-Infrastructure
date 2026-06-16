@@ -20,7 +20,8 @@ argocd-bootstrap:
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
-	  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+	  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml \
+	  --server-side
 	@echo "Warte bis ArgoCD bereit ist..."
 	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
 	  deployment/argocd-server -n argocd --timeout=300s
