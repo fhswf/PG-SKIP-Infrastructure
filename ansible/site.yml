@@ -113,14 +113,14 @@
     - name: kubeconfig lokal für alle Admins zugänglich machen
       fetch:
         src: /etc/rancher/k3s/k3s.yaml
-        dest: ./kubeconfig
+        dest: "{{ playbook_dir }}/../kubeconfig"
         flat: true
 
     - name: Server-IP in kubeconfig eintragen
       delegate_to: localhost
       become: false
       replace:
-        path: ./kubeconfig
+        path: "{{ playbook_dir }}/../kubeconfig"
         regexp: 'https://127.0.0.1:6443'
         replace: "https://{{ k3s_server_ip }}:6443"
 
