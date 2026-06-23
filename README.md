@@ -25,48 +25,44 @@
 ## Gesamtablauf
 
 ```text
-Schritt 1:  Lokale Tools installieren
+Phase 1:  Lokale Tools installieren
      ↓
-Schritt 2:  SSH-Zugang einrichten
+Phase 2:  SSH-Zugang einrichten
      ↓
-Schritt 3:  FH-Server vorbereiten (per SSH)
+Phase 3:  FH-Server vorbereiten (per SSH)
      ↓
-Schritt 4:  Repo klonen + Dateien anlegen
+Phase 4:  Repo-Dateien anlegen
+          → Makefile, Ansible, ArgoCD, App-Struktur
      ↓
-Schritt 5:  make bootstrap
-            → Ansible installiert k3s auf dem Server
-            ⚠ Cluster bereit, aber noch NICHT GitOps-fähig
+Phase 5:  Bootstrap ausführen
+          → make bootstrap     (k3s via Ansible installieren)
+          → make kubeconfig    (kubeconfig lokal verfügbar machen)
+          → make test          (Cluster-Verbindung prüfen)
+          → make argocd-bootstrap  (ArgoCD + App-of-Apps installieren)
+          ✓ Cluster ist jetzt GitOps-fähig
      ↓
-Schritt 6:  make kubeconfig
-            → kubeconfig lokal verfügbar machen
+Phase 6:  GitHub-Repo in ArgoCD registrieren
+          → Deploy Key als Secret hinterlegen
+          → ArgoCD Applications auf SSH-URL patchen
      ↓
-Schritt 7:  make test
-            → Cluster-Verbindung prüfen
-     ↓
-Schritt 8:  make argocd-bootstrap
-            → ArgoCD + App-of-Apps installieren
-            ✓ Ab jetzt ist der Cluster GitOps-fähig
-     ↓
-Schritt 9:  GitHub-Repo in ArgoCD registrieren
-            → Deploy Key als Secret hinterlegen
-            → ArgoCD Applications auf SSH-URL patchen
-     ↓
-Schritt 10: Traefik deployen
-            → Ingress Controller via ArgoCD + HelmChart CRD
-            ✓ HTTP/HTTPS Traffic routing aktiv
+Phase 7:  Traefik deployen
+          → Ingress Controller via ArgoCD + HelmChart CRD
+          ✓ HTTP/HTTPS Traffic routing aktiv
 ```
 
 ---
 
 ## Phase 1 — Lokale Voraussetzungen
 
-### macOS
+### Schritt 1.1 — Tools installieren
+
+**macOS:**
 
 ```bash
 brew install ansible kubectl helm make git
 ```
 
-### Ubuntu / Debian
+**Ubuntu / Debian:**
 
 ```bash
 sudo apt update
@@ -81,7 +77,7 @@ rm kubectl
 curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 ```
 
-### Windows
+**Windows:**
 
 WSL2 mit Ubuntu installieren, dann wie Ubuntu/Debian vorgehen.
 
@@ -97,7 +93,7 @@ WSL2 mit Ubuntu installieren, dann wie Ubuntu/Debian vorgehen.
 > nicht in CMD oder PowerShell. Das Repo ins WSL2-Dateisystem klonen
 > (`~/PG-SKIP-Infrastructure`), nicht ins Windows-Dateisystem (`/mnt/c/...`).
 
-### Versionen prüfen
+### Schritt 1.2 — Versionen prüfen
 
 ```bash
 ansible --version
@@ -260,7 +256,7 @@ exit
 
 ## Phase 4 — Repo-Dateien anlegen (auf dem Admin-Rechner)
 
-### Schritt 4.0 — GitHub SSH-Zugang einrichten
+### Schritt 4.1 — GitHub SSH-Zugang einrichten
 
 Damit `git clone` über SSH funktioniert, muss ein eigener SSH-Key bei GitHub hinterlegt sein.
 Dieser Schritt ist einmalig pro Rechner — unabhängig vom Server-Key aus Phase 2.
@@ -309,7 +305,7 @@ Hi <username>! You've successfully authenticated...
 > Zugang zum FH-Server `gaming`. Dieser Key (`id_ed25519_github`) ist für den Zugang
 > zu GitHub. Beide müssen separat eingerichtet werden.
 
-### Schritt 4.1 — Repo klonen
+### Schritt 4.2 — Repo klonen
 
 ```bash
 git clone git@github.com:fhswf/PG-SKIP-Infrastructure.git
@@ -322,7 +318,7 @@ cd PG-SKIP-Infrastructure
 > git remote set-url origin git@github.com:fhswf/PG-SKIP-Infrastructure.git
 > ```
 
-### Schritt 4.2 — Verzeichnisstruktur anlegen
+### Schritt 4.3 — Verzeichnisstruktur anlegen
 
 ```bash
 mkdir -p ansible
@@ -363,7 +359,7 @@ PG-SKIP-Infrastructure/
         └── monitoring/
 ```
 
-### Schritt 4.3 — `.gitignore` anlegen
+### Schritt 4.4 — `.gitignore` anlegen
 
 ```bash
 cat > .gitignore << 'EOF'
@@ -382,7 +378,7 @@ id_ed25519*
 EOF
 ```
 
-### Schritt 4.4 — `bootstrap.sh` anlegen
+### Schritt 4.5 — `bootstrap.sh` anlegen
 
 ```bash
 cat > bootstrap.sh << 'EOF'
@@ -407,7 +403,7 @@ git update-index --chmod=+x bootstrap.sh
 > `git update-index --chmod=+x` setzt das Executable-Bit direkt in Git —
 > nach jedem `git clone` hat die Datei automatisch die richtigen Rechte.
 
-### Schritt 4.5 — `Makefile` anlegen
+### Schritt 4.6 — `Makefile` anlegen
 
 ```bash
 cat > Makefile << 'EOF'
@@ -457,7 +453,7 @@ argocd-ui:
 EOF
 ```
 
-### Schritt 4.6 — `ansible/inventory.ini.example` anlegen
+### Schritt 4.7 — `ansible/inventory.ini.example` anlegen
 
 ```bash
 cat > ansible/inventory.ini.example << 'EOF'
@@ -472,7 +468,7 @@ gaming ansible_host=172.17.204.135 ansible_user=<eigener-username> ansible_ssh_p
 EOF
 ```
 
-### Schritt 4.7 — `ansible/site.yml` anlegen
+### Schritt 4.8 — `ansible/site.yml` anlegen
 
 ```yaml
 # ansible/site.yml
@@ -601,7 +597,7 @@ EOF
 > servicelb wird durch MetalLB ersetzt, Traefik wird über ArgoCD als Helm-Chart deployt.
 > Beide werden deshalb bei der k3s-Installation deaktiviert.
 
-### Schritt 4.8 — `argocd/app-of-apps.yaml` anlegen
+### Schritt 4.9 — `argocd/app-of-apps.yaml` anlegen
 
 ```bash
 cat > argocd/app-of-apps.yaml << 'EOF'
@@ -634,7 +630,7 @@ EOF
 > Das App-of-Apps-Pattern: ArgoCD verwaltet sich selbst und deployt alle weiteren
 > Apps aus `apps/core/` und `apps/services/` automatisch aus Git heraus.
 
-### Schritt 4.9 — Dateien committen
+### Schritt 4.10 — Dateien committen
 
 ```bash
 git add .
