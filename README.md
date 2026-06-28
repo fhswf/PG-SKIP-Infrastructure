@@ -1,6 +1,6 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 23.06.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 28.06.2026
 
 ---
 
@@ -48,6 +48,11 @@ Phase 6:  GitHub-Repo in ArgoCD registrieren
 Phase 7:  Traefik deployen
           → Ingress Controller via ArgoCD + HelmChart CRD
           ✓ HTTP/HTTPS Traffic routing aktiv
+     ↓
+Phase 8:  Harbor deployen
+          → Container Registry via ArgoCD + HelmChart CRD
+          → containerd auf dem Server für HTTP-Registry konfigurieren
+          ✓ Container Images intern pushen und pullen
 ```
 
 ---
@@ -1019,6 +1024,8 @@ spec:
 
 ### Schritt 7.2 — Pushen und ArgoCD Application anlegen
 
+> Alle Befehle dieses Schritts auf dem **lokalen Rechner** ausführen.
+
 ```bash
 git add .
 git commit -m "feat: Add Traefik ingress controller"
@@ -1103,7 +1110,7 @@ spec:
 | Server nicht erreichbar | EduVPN nicht aktiv | VPN verbinden, dann erneut versuchen |
 | `ansible: command not found` | Ansible nicht installiert | Lokale Voraussetzungen (Phase 1) nachholen |
 | `kubectl: command not found` | kubectl nicht installiert | Phase 1 nachholen |
-| `KUBECONFIG` nicht gesetzt | Umgebungsvariable fehlt | `export KUBECONFIG=$(pwd)/kubeconfig` |
+| `KUBECONFIG` nicht gesetzt | Umgebungsvariable fehlt | bash/zsh: `export KUBECONFIG=<pfad>/kubeconfig` — fish: `set -x KUBECONFIG <pfad>/kubeconfig` — dauerhaft in `~/.config/fish/config.fish` eintragen |
 | `Permission denied` SSH | Falscher Key oder Username | `inventory.ini` prüfen |
 | `docker.socket` startet Docker neu | Nur `docker.service` gestoppt | Immer beide stoppen: `docker.service docker.socket` |
 | kubectl-Version stimmt nicht | Versionskonflikt mit k3s | kubectl Minor-Version muss zu k3s passen (`v1.35.x`) |
@@ -1111,6 +1118,12 @@ spec:
 | ArgoCD: `authentication required: Repository not found` | Kein Credential für das private Repo hinterlegt | Deploy Key als Secret anlegen (Phase 6) |
 | ArgoCD: Application bleibt `Unknown` nach Secret-Anlage | HTTPS-URL im Secret, SSH-URL in Application (oder umgekehrt) — URLs müssen exakt übereinstimmen | Applications mit `kubectl patch` auf SSH-URL umstellen (Phase 6.2) |
 | Neue ArgoCD Application zeigt sofort `Unknown` | `repoURL` in der YAML-Datei verwendet HTTPS statt SSH | In allen `argocd/*.yaml` immer SSH-URL verwenden: `git@github.com:...` |
+| `docker push` schlägt fehl mit `http: server gave HTTP response to HTTPS client` | containerd akzeptiert keine HTTP-Registry | `registries.yaml` auf dem Server anlegen und k3s neu starten (Phase 8.3) |
+| Harbor Pods bleiben in `Pending` | PVCs können nicht gebunden werden | `kubectl get pvc -n harbor` prüfen — StorageClass `local-path` muss verfügbar sein |
+| Harbor startet, aber UI nicht erreichbar | Ingress nicht korrekt konfiguriert | `kubectl get ingress -n harbor` und Traefik-Logs prüfen |
+| `docker push` schlägt fehl mit `404 page not found` | Harbor/Traefik Routing-Problem oder `registry` Key in `helmrelease.yaml` doppelt definiert — YAML überschreibt ersten Eintrag, `relativeurls: true` geht verloren | `registry` nur einmal definieren mit `relativeurls: true` vor `resources` (Phase 8.1) |
+| `Ingress invalid: must be a DNS name, not an IP address` | Kubernetes erlaubt keine IP als Ingress-Host | Hostname verwenden — z.B. `harbor.172-17-204-135.sslip.io` statt IP |
+| sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen — sslip.io benötigt externen DNS |
 
 ---
 
@@ -1139,3 +1152,373 @@ rm kubectl
 
 > **Hinweis:** Ein `skip-tools` Docker Container für einheitliche Tool-Versionen
 > ist als spätere Ergänzung geplant — sobald der Bootstrap-Prozess stabil läuft.
+
+---
+
+## Phase 8 — Harbor deployen
+
+Harbor ist die Container Registry für das SKIP-Projekt. Team 2 kann dort eigene
+Images pushen und pullen. Harbor läuft als Helm-Chart mit mehreren Komponenten
+(Core, Registry, Portal, PostgreSQL, Redis, Trivy).
+
+| Komponente | Zweck |
+|------------|-------|
+| Core | API und Geschäftslogik |
+| Portal | Web-UI |
+| Registry | Eigentliche Image-Speicherung |
+| JobService | Async-Jobs (Replikation, Scan) |
+| PostgreSQL | Metadaten-Datenbank |
+| Redis | Cache und Job-Queue |
+| Trivy | Image-Vulnerability-Scanner |
+
+> **Ressourcen:** Harbor benötigt im Leerlauf ca. 3–4 GB RAM.
+> Bei 60 GB RAM auf `gaming` ist das kein Problem.
+
+> **Hostname:** Harbor verwendet `sslip.io` als DNS-Dienst — kein Eintrag in
+> `/etc/hosts` nötig. `harbor.172-17-204-135.sslip.io` löst automatisch auf
+> `172.17.204.135` auf, solange Internetzugang besteht.
+
+### Schritt 8.1 — Manifeste anlegen
+
+> Alle Befehle dieses Schritts auf dem **lokalen Rechner** ausführen.
+
+Folgende Dateien im Repository anlegen:
+
+**`apps/core/harbor/namespace.yaml`**
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: harbor
+```
+
+**`apps/core/harbor/helmrelease.yaml`**
+
+```yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: harbor
+  namespace: kube-system   # HelmChart CRD muss in kube-system liegen
+spec:
+  repo: https://helm.goharbor.io
+  chart: harbor
+  targetNamespace: harbor
+  version: "1.16.0"        # Harbor v2.11.x
+  valuesContent: |-
+    # --- Externe URL ---
+    externalURL: http://harbor.172-17-204-135.sslip.io:30080
+
+    # --- Ingress ---
+    expose:
+      type: ingress
+      ingress:
+        className: traefik
+        annotations:
+          nginx.ingress.kubernetes.io/proxy-body-size: "0"
+          ingress.kubernetes.io/proxy-body-size: "0"
+          nginx.ingress.kubernetes.io/ssl-redirect: "false"
+          ingress.kubernetes.io/ssl-redirect: "false"
+        hosts:
+          core: harbor.172-17-204-135.sslip.io
+          notaryServer: ""
+          notarySign: ""
+      tls:
+        enabled: false
+
+    # --- Admin-Passwort ---
+    # Beim ersten Login ändern!
+    harborAdminPassword: "Harbor12345"
+
+    # --- Persistenter Storage ---
+    persistence:
+      enabled: true
+      resourcePolicy: keep
+      persistentVolumeClaim:
+        registry:
+          storageClass: local-path
+          size: 20Gi
+        jobservice:
+          jobLog:
+            storageClass: local-path
+            size: 1Gi
+        database:
+          storageClass: local-path
+          size: 1Gi
+        redis:
+          storageClass: local-path
+          size: 1Gi
+        trivy:
+          storageClass: local-path
+          size: 5Gi
+
+    # --- Ressourcen ---
+    core:
+      resources:
+        requests:
+          memory: 256Mi
+          cpu: 100m
+        limits:
+          memory: 512Mi
+          cpu: 500m
+
+    registry:
+      relativeurls: true    # Fix: Push-Traffic korrekt via Traefik routen
+      resources:
+        requests:
+          memory: 256Mi
+          cpu: 100m
+        limits:
+          memory: 512Mi
+          cpu: 500m
+
+    database:
+      internal:
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 512Mi
+            cpu: 500m
+
+    redis:
+      internal:
+        resources:
+          requests:
+            memory: 64Mi
+            cpu: 50m
+          limits:
+            memory: 256Mi
+            cpu: 250m
+
+    trivy:
+      enabled: true
+      resources:
+        requests:
+          memory: 256Mi
+          cpu: 100m
+        limits:
+          memory: 512Mi
+          cpu: 500m
+```
+
+**`argocd/harbor.yaml`**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: harbor
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
+    targetRevision: main
+    path: apps/core/harbor
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: harbor
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+```
+
+### Schritt 8.2 — Pushen und ArgoCD Application anlegen
+
+> Alle Befehle dieses Schritts auf dem **lokalen Rechner** ausführen.
+
+```bash
+git add .
+git commit -m "feat: Add Harbor container registry"
+git push
+
+# KUBECONFIG muss gesetzt sein (fish shell):
+# set -x KUBECONFIG ~/Development/SKIP/PG-SKIP-Infrastructure/kubeconfig
+
+kubectl apply -f argocd/harbor.yaml
+```
+
+> **Hinweis fish shell:** `export` funktioniert in fish nicht — stattdessen
+> `set -x KUBECONFIG <pfad>` verwenden. Dauerhaft in `~/.config/fish/config.fish` eintragen.
+
+### Schritt 8.3 — containerd für HTTP-Registry konfigurieren
+
+> Dieser Schritt wird auf dem **Server** ausgeführt.
+
+Harbor läuft ohne HTTPS. containerd verweigert standardmäßig HTTP-Registries.
+Auf dem Server eine Ausnahme konfigurieren:
+
+```bash
+ssh gaming
+sudo nano /etc/rancher/k3s/registries.yaml
+```
+
+Inhalt:
+
+```yaml
+mirrors:
+  "harbor.172-17-204-135.sslip.io:30080":
+    endpoint:
+      - "http://harbor.172-17-204-135.sslip.io:30080"
+```
+
+k3s neu starten:
+
+```bash
+sudo systemctl restart k3s
+```
+
+Warten bis k3s wieder bereit ist:
+
+```bash
+# Vom lokalen Rechner aus prüfen
+kubectl get nodes
+# Erwartung: gaming   Ready
+```
+
+### Schritt 8.4 — Deployment prüfen
+
+> Vom **lokalen Rechner** ausführen.
+
+```bash
+kubectl get application harbor -n argocd
+kubectl get pods -n harbor -w
+```
+
+Erwartete Ausgabe wenn alles läuft:
+
+```
+NAME                      READY   STATUS
+harbor-core-xxx           1/1     Running
+harbor-database-xxx       1/1     Running
+harbor-jobservice-xxx     1/1     Running
+harbor-portal-xxx         1/1     Running
+harbor-redis-xxx          1/1     Running
+harbor-registry-xxx       2/2     Running
+harbor-trivy-xxx          1/1     Running
+```
+
+> Der erste Start dauert ca. 3–5 Minuten — PostgreSQL und Redis müssen
+> initialisiert werden.
+
+### Schritt 8.5 — Harbor Web-UI aufrufen
+
+Browser: `http://harbor.172-17-204-135.sslip.io:30080`
+
+| Feld | Wert |
+|------|------|
+| User | `admin` |
+| Passwort | `Harbor12345` (Default — sofort ändern!) |
+
+### Schritt 8.6 — Admin-Passwort ändern
+
+Das Default-Passwort muss nach dem ersten Login geändert werden.
+Das neue Passwort dem Team mitteilen — alle Admins brauchen es für `docker login`.
+
+```
+Admin (oben rechts) → User Profile → Change Password
+```
+
+Anforderungen Harbor:
+- Mindestens 8 Zeichen
+- Groß- und Kleinbuchstaben sowie Zahlen
+
+> **Niemals das Passwort ins Git-Repo committen.**
+
+### Schritt 8.7 — Docker für HTTP-Registry konfigurieren
+
+> Auf jedem Rechner ausführen der Images pushen oder pullen soll.
+
+Docker versucht standardmäßig HTTPS — Harbor läuft aber ohne TLS.
+Docker muss die Registry als unsicher (HTTP) konfiguriert werden.
+
+**Linux:**
+
+```bash
+sudo nano /etc/docker/daemon.json
+```
+
+Falls die Datei bereits Einträge enthält, `insecure-registries` ergänzen:
+
+```json
+{
+  "bip": "192.168.200.1/24",
+  "default-address-pools": [
+    { "base": "192.168.200.0/20", "size": 24 }
+  ],
+  "insecure-registries": ["harbor.172-17-204-135.sslip.io:30080"]
+}
+```
+
+Falls die Datei leer ist:
+
+```json
+{
+  "insecure-registries": ["harbor.172-17-204-135.sslip.io:30080"]
+}
+```
+
+Docker neu starten:
+
+```bash
+sudo systemctl restart docker
+```
+
+**macOS (Docker Desktop):**
+
+Docker Desktop → Settings → Docker Engine → JSON ergänzen:
+
+```json
+{
+  "insecure-registries": ["harbor.172-17-204-135.sslip.io:30080"]
+}
+```
+
+Apply & Restart klicken.
+
+### Schritt 8.8 — Projekte für SKIP anlegen
+
+In der Harbor UI drei Projekte anlegen:
+
+```
+Projects → New Project → Name: skip_core         Access: Private
+Projects → New Project → Name: skip_platform     Access: Private
+Projects → New Project → Name: skip_applications Access: Private
+```
+
+| Projekt | Zweck |
+|---------|-------|
+| `skip_core` | Basis-Images, Infrastruktur-Tools |
+| `skip_platform` | Platform-Services (Harbor, Traefik, etc.) |
+| `skip_applications` | KI-Anwendungen (Ollama, Open WebUI, Qdrant, etc.) |
+
+### Schritt 8.9 — Image pushen und pullen (Test)
+
+```bash
+# Login (nach Passwort-Änderung neu einloggen)
+docker logout harbor.172-17-204-135.sslip.io:30080
+docker login harbor.172-17-204-135.sslip.io:30080
+# User: admin | Passwort: <neues Passwort>
+
+# Test-Image holen
+docker pull hello-world
+
+# Image taggen
+docker tag hello-world harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
+
+# Image pushen
+docker push harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
+
+# Image pullen
+docker pull harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
+```
+
