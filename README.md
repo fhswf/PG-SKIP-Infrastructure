@@ -1118,10 +1118,12 @@ spec:
 | ArgoCD: `authentication required: Repository not found` | Kein Credential für das private Repo hinterlegt | Deploy Key als Secret anlegen (Phase 6) |
 | ArgoCD: Application bleibt `Unknown` nach Secret-Anlage | HTTPS-URL im Secret, SSH-URL in Application (oder umgekehrt) — URLs müssen exakt übereinstimmen | Applications mit `kubectl patch` auf SSH-URL umstellen (Phase 6.2) |
 | Neue ArgoCD Application zeigt sofort `Unknown` | `repoURL` in der YAML-Datei verwendet HTTPS statt SSH | In allen `argocd/*.yaml` immer SSH-URL verwenden: `git@github.com:...` |
+| `docker push` schlägt fehl mit `404` obwohl curl funktioniert | Docker läuft in eigenem Netzwerk-Namespace und sieht EduVPN-Routen nicht — Traffic wird nicht über VPN geroutet | Push direkt vom Server (`gaming`) ausführen (Phase 8.9) oder CI/CD Pipeline einrichten |
 | `docker push` schlägt fehl mit `http: server gave HTTP response to HTTPS client` | containerd akzeptiert keine HTTP-Registry | `registries.yaml` auf dem Server anlegen und k3s neu starten (Phase 8.3) |
 | Harbor Pods bleiben in `Pending` | PVCs können nicht gebunden werden | `kubectl get pvc -n harbor` prüfen — StorageClass `local-path` muss verfügbar sein |
 | Harbor startet, aber UI nicht erreichbar | Ingress nicht korrekt konfiguriert | `kubectl get ingress -n harbor` und Traefik-Logs prüfen |
-| `docker push` schlägt fehl mit `404 page not found` | Harbor/Traefik Routing-Problem oder `registry` Key in `helmrelease.yaml` doppelt definiert — YAML überschreibt ersten Eintrag, `relativeurls: true` geht verloren | `registry` nur einmal definieren mit `relativeurls: true` vor `resources` (Phase 8.1) |
+| `docker push` schlägt fehl mit `404 page not found` | Harbor-eigener Ingress leitet Docker Push Traffic nicht korrekt weiter — Traefik bricht den Verbindungsfluss beim Folgen relativer Location-URLs ab | Harbor-eigenen Ingress deaktivieren (`expose.type: clusterIP`) und stattdessen Traefik `IngressRoute` verwenden (Phase 8.1) |
+| `registry` Key doppelt in `helmrelease.yaml` definiert | YAML überschreibt ersten Eintrag — `relativeurls: true` geht verloren | `registry` nur einmal definieren mit `relativeurls: true` vor `resources` (Phase 8.1) |
 | `Ingress invalid: must be a DNS name, not an IP address` | Kubernetes erlaubt keine IP als Ingress-Host | Hostname verwenden — z.B. `harbor.172-17-204-135.sslip.io` statt IP |
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen — sslip.io benötigt externen DNS |
 
@@ -1210,20 +1212,11 @@ spec:
     # --- Externe URL ---
     externalURL: http://harbor.172-17-204-135.sslip.io:30080
 
-    # --- Ingress ---
+    # --- Expose via ClusterIP ---
+    # Traefik IngressRoute übernimmt das Routing (siehe ingressroute.yaml)
+    # Kein Harbor-eigener Ingress — dieser verursacht Probleme mit Docker Push
     expose:
-      type: ingress
-      ingress:
-        className: traefik
-        annotations:
-          nginx.ingress.kubernetes.io/proxy-body-size: "0"
-          ingress.kubernetes.io/proxy-body-size: "0"
-          nginx.ingress.kubernetes.io/ssl-redirect: "false"
-          ingress.kubernetes.io/ssl-redirect: "false"
-        hosts:
-          core: harbor.172-17-204-135.sslip.io
-          notaryServer: ""
-          notarySign: ""
+      type: clusterIP
       tls:
         enabled: false
 
@@ -1264,7 +1257,7 @@ spec:
           cpu: 500m
 
     registry:
-      relativeurls: true    # Fix: Push-Traffic korrekt via Traefik routen
+      relativeurls: true    # Relative Upload-URLs für korrekte Traefik-Weiterleitung
       resources:
         requests:
           memory: 256Mi
@@ -1304,6 +1297,35 @@ spec:
           cpu: 500m
 ```
 
+**`apps/core/harbor/ingressroute.yaml`**
+
+> Traefik IngressRoute statt Harbor-eigenem Ingress — löst Docker Push Probleme
+> mit non-standard Ports und relativem Location-Header.
+
+```yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: harbor
+  namespace: harbor
+spec:
+  entryPoints:
+    - web
+  routes:
+    # API, Service, Registry und Core-Routen
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`, `/service/`, `/v2/`, `/c/`)
+      kind: Rule
+      services:
+        - name: harbor-core
+          port: 80
+    # Portal (Standard-Route)
+    - match: Host(`harbor.172-17-204-135.sslip.io`)
+      kind: Rule
+      services:
+        - name: harbor-portal
+          port: 80
+```
+
 **`argocd/harbor.yaml`**
 
 ```yaml
@@ -1338,7 +1360,7 @@ spec:
 
 ```bash
 git add .
-git commit -m "feat: Add Harbor container registry"
+git commit -m "feat: Add Harbor container registry with Traefik IngressRoute"
 git push
 
 # KUBECONFIG muss gesetzt sein (fish shell):
@@ -1503,22 +1525,155 @@ Projects → New Project → Name: skip_applications Access: Private
 
 ### Schritt 8.9 — Image pushen und pullen (Test)
 
+> **Wichtig:** Docker auf lokalen Admin-Rechnern kann Harbor nicht direkt erreichen
+> wenn EduVPN aktiv ist. Docker läuft in einem eigenen Netzwerk-Namespace und sieht
+> die VPN-Routen des Host-Systems nicht. Der Push muss daher direkt vom Server
+> (`gaming`) aus erfolgen.
+
+**Push vom Server aus (empfohlen):**
+
 ```bash
-# Login (nach Passwort-Änderung neu einloggen)
-docker logout harbor.172-17-204-135.sslip.io:30080
-docker login harbor.172-17-204-135.sslip.io:30080
+ssh gaming
+
+# Docker für Harbor als insecure-registry konfigurieren
+sudo nano /etc/docker/daemon.json
+```
+
+Inhalt:
+
+```json
+{
+  "insecure-registries": ["harbor.172-17-204-135.sslip.io:30080"]
+}
+```
+
+```bash
+sudo systemctl restart docker
+
+# Login
+sudo docker login harbor.172-17-204-135.sslip.io:30080
 # User: admin | Passwort: <neues Passwort>
 
 # Test-Image holen
-docker pull hello-world
+sudo docker pull hello-world
 
 # Image taggen
-docker tag hello-world harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
+sudo docker tag hello-world harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
 
 # Image pushen
-docker push harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
-
-# Image pullen
-docker pull harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
+sudo docker push harbor.172-17-204-135.sslip.io:30080/skip_applications/hello-world:latest
 ```
+
+Image in Harbor UI prüfen:
+
+```
+Browser: http://harbor.172-17-204-135.sslip.io:30080
+Projects → skip_applications → Repositories
+```
+
+**Hintergrund — warum Push vom lokalen Rechner nicht funktioniert:**
+
+Docker auf lokalen Rechnern mit EduVPN nutzt einen eigenen Netzwerk-Namespace.
+Die VPN-Route (`172.17.204.135 dev eduVPN`) ist nur im Host-Namespace sichtbar,
+nicht im Docker-Namespace. Docker schickt den Traffic daher nicht über VPN,
+sondern ins Leere. Dies lässt sich mit `ip route get 172.17.204.135` prüfen —
+wenn die Route `dev eduVPN` zeigt aber `docker run alpine nslookup` den Server
+nicht erreicht, liegt dieses Problem vor.
+
+---
+
+## Nächste Schritte — Produktive CI/CD Pipeline
+
+Da Docker Push vom lokalen Rechner aufgrund des EduVPN-Netzwerk-Namespace-Problems
+nicht funktioniert, wird eine serverseitige CI/CD Pipeline benötigt.
+
+### Option A — GitHub Actions mit Self-Hosted Runner (empfohlen)
+
+Ein GitHub Actions Runner läuft direkt auf `gaming` und hat nativen Zugriff auf Harbor:
+
+```yaml
+# .github/workflows/build-push.yml
+name: Build and Push Image
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: self-hosted   # läuft auf gaming
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to Harbor
+        run: |
+          echo "${{ secrets.HARBOR_PASSWORD }}" | \
+          docker login harbor.172-17-204-135.sslip.io:30080 \
+            -u admin --password-stdin
+
+      - name: Build and Push
+        run: |
+          docker build -t harbor.172-17-204-135.sslip.io:30080/skip_applications/myapp:latest .
+          docker push harbor.172-17-204-135.sslip.io:30080/skip_applications/myapp:latest
+```
+
+Runner auf dem Server installieren:
+
+```bash
+ssh gaming
+
+# GitHub Actions Runner herunterladen
+mkdir -p /opt/skip/actions-runner && cd /opt/skip/actions-runner
+curl -o actions-runner-linux-x64-2.321.0.tar.gz -L \
+  https://github.com/actions/runner/releases/download/v2.321.0/actions-runner-linux-x64-2.321.0.tar.gz
+tar xzf ./actions-runner-linux-x64-2.321.0.tar.gz
+
+# Runner registrieren (Token aus GitHub → Repository → Settings → Actions → Runners)
+./config.sh --url https://github.com/fhswf/PG-SKIP-Infrastructure \
+  --token <RUNNER_TOKEN>
+
+# Als systemd Service installieren
+sudo ./svc.sh install
+sudo ./svc.sh start
+```
+
+### Option B — Kaniko im Cluster (GitOps-konform)
+
+Kaniko baut Docker Images direkt im Kubernetes Cluster ohne Docker-Daemon:
+
+```yaml
+# kubernetes/jobs/kaniko-build.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kaniko-build
+spec:
+  template:
+    spec:
+      containers:
+        - name: kaniko
+          image: gcr.io/kaniko-project/executor:latest
+          args:
+            - "--context=git://github.com/fhswf/PG-SKIP-Infrastructure"
+            - "--destination=harbor.172-17-204-135.sslip.io:30080/skip_applications/myapp:latest"
+            - "--insecure"
+      restartPolicy: Never
+```
+
+### Option C — n8n oder Flowise Workflow (Low-Code)
+
+Wenn n8n später deployt wird, kann ein Workflow den Build-Prozess triggern
+und per SSH-Befehl auf `gaming` Images bauen und pushen lassen.
+
+---
+
+### Empfehlung für SKIP
+
+**Kurzfristig:** Manueller Push direkt vom Server (Schritt 8.9) — funktioniert sofort.
+
+**Mittelfristig:** GitHub Actions mit Self-Hosted Runner (Option A) — einfach einzurichten,
+bekannte Technologie, kein zusätzliches Tool nötig.
+
+**Langfristig:** Kaniko im Cluster (Option B) — vollständig GitOps-konform,
+kein externer Runner nötig, Images werden direkt im Cluster gebaut.
 
