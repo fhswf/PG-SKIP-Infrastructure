@@ -7,13 +7,33 @@ spec:
   entryPoints:
     - web
   routes:
-    - match: Host(`harbor.172-17-204-135.sslip.io`)
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`)
       kind: Rule
-      services:
-        - name: harbor-portal
-          port: 80
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`, `/service/`, `/v2/`, `/c/`)
-      kind: Rule
+      priority: 100
       services:
         - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/service/`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/v2/`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/c/`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`)
+      kind: Rule
+      priority: 10
+      services:
+        - name: harbor-portal
           port: 80
