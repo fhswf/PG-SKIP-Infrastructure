@@ -14,18 +14,7 @@ spec:
 
     # --- Ingress ---
     expose:
-      type: ingress
-      ingress:
-        className: traefik
-        annotations:
-          nginx.ingress.kubernetes.io/proxy-body-size: "0"
-          ingress.kubernetes.io/proxy-body-size: "0"
-          nginx.ingress.kubernetes.io/ssl-redirect: "false"
-          ingress.kubernetes.io/ssl-redirect: "false"
-        hosts:
-          core: harbor.172-17-204-135.sslip.io
-          notaryServer: ""
-          notarySign: ""
+      type: clusterIP
       tls:
         enabled: false
 

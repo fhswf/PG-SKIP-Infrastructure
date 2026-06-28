@@ -1,0 +1,19 @@
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: harbor
+  namespace: harbor
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`harbor.172-17-204-135.sslip.io`)
+      kind: Rule
+      services:
+        - name: harbor-portal
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`, `/service/`, `/v2/`, `/c/`)
+      kind: Rule
+      services:
+        - name: harbor-core
+          port: 80
