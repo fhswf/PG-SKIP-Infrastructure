@@ -11,7 +11,7 @@ spec:
   valuesContent: |-
     # --- Externe URL ---
     # Harbor ist über Traefik NodePort erreichbar
-    externalURL: http://172.17.204.135:30080/harbor
+    externalURL: http://harbor.skip.local:30080/harbor
 
     # --- Ingress ---
     expose:
@@ -19,7 +19,7 @@ spec:
       ingress:
         className: traefik
         hosts:
-          core: 172.17.204.135
+          core: harbor.skip.local
       tls:
         enabled: false   # kein HTTPS im FH-Netz (kein externer DNS)
 
