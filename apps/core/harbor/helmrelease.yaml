@@ -20,6 +20,9 @@ spec:
         className: traefik
         hosts:
           core: 172.17.204.135
+      annotations:
+        nginx.ingress.kubernetes.io/ssl-redirect: "false"
+        ingress.kubernetes.io/ssl-redirect: "false"
       tls:
         enabled: false   # kein HTTPS im FH-Netz (kein externer DNS)
 
