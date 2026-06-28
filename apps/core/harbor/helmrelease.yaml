@@ -10,21 +10,20 @@ spec:
   version: "1.16.0"        # Harbor v2.11.x
   valuesContent: |-
     # --- Externe URL ---
-    # Harbor ist über Traefik NodePort erreichbar
-    externalURL: http://172.17.204.135:30080/harbor
+    # Harbor ist über Traefik NodePort erreichbar 
+    externalURL: http://harbor.172-17-204-135.sslip.io:30080
 
-    # --- Ingress ---
     expose:
       type: ingress
       ingress:
         className: traefik
-        hosts:
-          core: 172.17.204.135
         annotations:
           nginx.ingress.kubernetes.io/ssl-redirect: "false"
           ingress.kubernetes.io/ssl-redirect: "false"
+        hosts:
+          core: harbor.172-17-204-135.sslip.io
       tls:
-        enabled: false   # kein HTTPS im FH-Netz (kein externer DNS)
+        enabled: false
 
     # --- Admin-Passwort ---
     # Beim ersten Login ändern!
