@@ -10,7 +10,7 @@ spec:
   version: "1.16.0"        # Harbor v2.11.x
   valuesContent: |-
     # --- Externe URL ---
-    externalURL: http://harbor.172-17-204-135.sslip.io:30080
+    externalURL: https://harbor.172-17-204-135.sslip.io:30443
 
     # --- Ingress ---
     expose:
