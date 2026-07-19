@@ -6,6 +6,7 @@ metadata:
 spec:
   entryPoints:
     - web
+    - websecure
   routes:
     - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`)
       kind: Rule
@@ -37,3 +38,4 @@ spec:
       services:
         - name: harbor-portal
           port: 80
+  tls: {}
