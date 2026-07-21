@@ -1210,7 +1210,7 @@ spec:
   version: "1.16.0"        # Harbor v2.11.x
   valuesContent: |-
     # --- Externe URL ---
-    externalURL: http://harbor.172-17-204-135.sslip.io:30080
+    externalURL: https://harbor.172-17-204-135.sslip.io:30443
 
     # --- Expose via ClusterIP ---
     # Traefik IngressRoute übernimmt das Routing (siehe ingressroute.yaml)
@@ -1300,7 +1300,12 @@ spec:
 **`apps/core/harbor/ingressroute.yaml`**
 
 > Traefik IngressRoute statt Harbor-eigenem Ingress — löst Docker Push Probleme
-> mit non-standard Ports und relativem Location-Header.
+> mit non-standard Ports und relativem Location-Header. `websecure` + `tls: {}`
+> stellt Harbor zusätzlich über HTTPS bereit (Traefik terminiert TLS mit seinem
+> Default-Zertifikat — ohne `secretName`/`cert-manager` ist das selbstsigniert,
+> Browser zeigen daher eine Zertifikatswarnung). Jede Pfad-Route läuft einzeln
+> mit `priority: 100`, damit sie vor der Portal-Fallback-Route (`priority: 10`)
+> greift.
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -1311,19 +1316,40 @@ metadata:
 spec:
   entryPoints:
     - web
+    - websecure
   routes:
-    # API, Service, Registry und Core-Routen
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`, `/service/`, `/v2/`, `/c/`)
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`)
       kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/service/`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/v2/`)
+      kind: Rule
+      priority: 100
+      services:
+        - name: harbor-core
+          port: 80
+    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/c/`)
+      kind: Rule
+      priority: 100
       services:
         - name: harbor-core
           port: 80
     # Portal (Standard-Route)
     - match: Host(`harbor.172-17-204-135.sslip.io`)
       kind: Rule
+      priority: 10
       services:
         - name: harbor-portal
           port: 80
+  tls: {}
 ```
 
 **`argocd/harbor.yaml`**
@@ -1376,7 +1402,10 @@ kubectl apply -f argocd/harbor.yaml
 
 > Dieser Schritt wird auf dem **Server** ausgeführt.
 
-Harbor läuft ohne HTTPS. containerd verweigert standardmäßig HTTP-Registries.
+Der Registry-Traffic (`docker push`/`pull`) läuft weiterhin über den `web`
+EntryPoint auf Port 30080 ohne TLS (die HTTPS-Route auf 30443 ist nur für die
+Web-UI gedacht — Docker müsste sonst dem selbstsignierten Traefik-Zertifikat
+vertrauen). containerd verweigert standardmäßig HTTP-Registries.
 Auf dem Server eine Ausnahme konfigurieren:
 
 ```bash
@@ -1434,7 +1463,12 @@ harbor-trivy-xxx          1/1     Running
 
 ### Schritt 8.5 — Harbor Web-UI aufrufen
 
-Browser: `http://harbor.172-17-204-135.sslip.io:30080`
+Browser: `https://harbor.172-17-204-135.sslip.io:30443`
+(alternativ weiterhin per HTTP erreichbar: `http://harbor.172-17-204-135.sslip.io:30080`)
+
+> Traefik terminiert TLS auf `websecure` mit seinem Default-Zertifikat (kein
+> `cert-manager` konfiguriert) — der Browser zeigt daher eine Zertifikatswarnung,
+> die einmalig bestätigt werden muss.
 
 | Feld | Wert |
 |------|------|
@@ -1460,8 +1494,10 @@ Anforderungen Harbor:
 
 > Auf jedem Rechner ausführen der Images pushen oder pullen soll.
 
-Docker versucht standardmäßig HTTPS — Harbor läuft aber ohne TLS.
-Docker muss die Registry als unsicher (HTTP) konfiguriert werden.
+Docker versucht standardmäßig HTTPS — für den Registry-Push wird hier aber
+weiterhin der unverschlüsselte `web` EntryPoint auf Port 30080 verwendet (die
+HTTPS-Route auf 30443 nutzt ein selbstsigniertes Zertifikat, das Docker nicht
+vertraut). Docker muss die Registry daher als unsicher (HTTP) konfiguriert werden.
 
 **Linux:**
 
