@@ -1,6 +1,6 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 28.06.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 21.07.2026
 
 ---
 
@@ -266,13 +266,13 @@ exit
 Damit `git clone` über SSH funktioniert, muss ein eigener SSH-Key bei GitHub hinterlegt sein.
 Dieser Schritt ist einmalig pro Rechner — unabhängig vom Server-Key aus Phase 2.
 
-**Schritt 4.0.1 — SSH-Schlüsselpaar generieren:**
+**Schritt 4.1.1 — SSH-Schlüsselpaar generieren:**
 
 ```bash
 ssh-keygen -t ed25519 -C "mail@fh-swf.de" -f ~/.ssh/id_ed25519_github
 ```
 
-**Schritt 4.0.2 — Öffentlichen Schlüssel anzeigen:**
+**Schritt 4.1.2 — Öffentlichen Schlüssel anzeigen:**
 
 ```bash
 cat ~/.ssh/id_ed25519_github.pub
@@ -282,7 +282,7 @@ cat ~/.ssh/id_ed25519_github.pub
 - Rechts oben auf Profilbild klicken → **Settings** → **SSH and GPG keys** → **New SSH key**
 - Titel vergeben (z.B. `skip-admin-macbook`) und Key einfügen
 
-**Schritt 4.0.3 — SSH-Konfiguration anlegen:**
+**Schritt 4.1.3 — SSH-Konfiguration anlegen:**
 
 In `~/.ssh/config` einfügen:
 
@@ -294,7 +294,7 @@ Host github.com
     IdentitiesOnly yes
 ```
 
-**Schritt 4.0.4 — Verbindung testen:**
+**Schritt 4.1.4 — Verbindung testen:**
 
 ```bash
 ssh -T git@github.com
@@ -857,7 +857,7 @@ ComparisonError: Failed to load target state: authentication required: Repositor
 
 ### Schritt 6.1 — Deploy Key als Secret hinterlegen
 
-Der Deploy Key liegt auf dem Server unter `/opt/skip/.ssh/pg_skip_deploy`.  
+Der Deploy Key liegt auf dem Server unter `/opt/skip/.ssh/deploy_key`.  
 Das Secret wird direkt auf dem Server angelegt:
 
 ```bash
@@ -866,7 +866,7 @@ ssh gaming
 sudo kubectl -n argocd create secret generic pg-skip-repo \
   --from-literal=type=git \
   --from-literal=url=git@github.com:fhswf/PG-SKIP-Infrastructure.git \
-  --from-file=sshPrivateKey=/opt/skip/.ssh/pg_skip_deploy
+  --from-file=sshPrivateKey=/opt/skip/.ssh/deploy_key
 
 sudo kubectl -n argocd label secret pg-skip-repo \
   argocd.argoproj.io/secret-type=repository
