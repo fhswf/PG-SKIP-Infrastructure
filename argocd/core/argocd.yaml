@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: app-of-apps
+  name: argocd
   namespace: argocd
 spec:
   project: default
@@ -9,7 +9,7 @@ spec:
   source:
     repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
     targetRevision: main
-    path: apps/core
+    path: apps/core/argocd
 
   destination:
     server: https://kubernetes.default.svc
