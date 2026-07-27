@@ -1,4 +1,4 @@
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-ui
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward
 
 # k3s auf dem Server installieren (via Ansible)
 bootstrap:
@@ -15,7 +15,7 @@ kubeconfig:
 test:
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
-# ArgoCD + App-of-Apps installieren
+# ArgoCD + GitOps-Applications installieren
 argocd-bootstrap:
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
@@ -25,7 +25,19 @@ argocd-bootstrap:
 	@echo "Warte bis ArgoCD bereit ist..."
 	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
 	  deployment/argocd-server -n argocd --timeout=300s
-	KUBECONFIG=./kubeconfig kubectl apply -f argocd/app-of-apps.yaml
+	KUBECONFIG=./kubeconfig kubectl apply -f argocd/
+
+	@echo "Warte, bis die ArgoCD-Application synchronisiert ist..."
+	KUBECONFIG=./kubeconfig kubectl wait \
+	  --for=jsonpath='{.status.sync.status}'=Synced \
+	  application/core-apps -n argocd --timeout=300s
+
+	KUBECONFIG=./kubeconfig kubectl rollout restart \
+	  deployment/argocd-server -n argocd
+
+	KUBECONFIG=./kubeconfig kubectl rollout status \
+	  deployment/argocd-server -n argocd --timeout=300s
+
 	@echo ""
 	@echo "=== ArgoCD Bootstrap abgeschlossen ==="
 	@echo "Cluster ist jetzt GitOps-fähig."
@@ -37,7 +49,7 @@ argocd-password:
 	  -o jsonpath="{.data.password}" | base64 -d
 	@echo ""
 
-# ArgoCD Web UI per Port-Forward öffnen
-argocd-ui:
-	@echo "ArgoCD UI: https://localhost:8080  (User: admin)"
-	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:443
+# ArgoCD Web UI per Port-Forward öffnen (Debug/Fallback)
+argocd-port-forward:
+	@echo "ArgoCD UI: http://localhost:8080  (User: admin)"
+	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:80
