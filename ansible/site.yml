@@ -11,7 +11,7 @@
 
   vars:
     k3s_version: "v1.35.4+k3s1"
-    k3s_server_ip: "172.17.204.135"
+    k3s_server_ip: "{{ ansible_host }}"
 
   tasks:
 
@@ -103,7 +103,7 @@
     - name: Warten bis k3s API erreichbar ist
       wait_for:
         port: 6443
-        host: "{{ k3s_server_ip }}"
+        host: "127.0.0.1"
         timeout: 60
 
     # -------------------------------------------------------
