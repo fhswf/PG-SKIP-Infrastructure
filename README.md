@@ -1,6 +1,34 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 21.07.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 06.08.2026
+
+---
+
+## Änderungen (06.08.2026)
+
+Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
+
+- **GitOps-Struktur refactored:** `argocd/app-of-apps.yaml` heißt jetzt
+  `argocd/core-apps.yaml` (Application `core-apps` statt `app-of-apps`) und
+  zeigt auf `argocd/core/`. Die einzelnen Core-Applications
+  (`argocd/harbor.yaml`, `argocd/traefik.yaml`) liegen jetzt unter
+  `argocd/core/`. Neu dazugekommen: `argocd/core/argocd.yaml` — ArgoCD
+  verwaltet sich damit selbst als eigene Application.
+- **ArgoCD hat jetzt ein eigenes Ingress:** `apps/core/argocd/ingressroute.yaml`
+  und `apps/core/argocd/configmap.yaml` machen die ArgoCD-UI unter
+  `https://argocd.172-17-204-135.sslip.io:30443` erreichbar (analog zu
+  Harbor). Der bisherige Port-Forward-Weg funktioniert weiterhin als
+  Fallback.
+- **Makefile:** `make argocd-ui` heißt jetzt `make argocd-port-forward`
+  (nur noch als Debug/Fallback gedacht) und nutzt `http://localhost:8080`
+  statt `https`. `make argocd-bootstrap` wartet zusätzlich, bis die
+  `core-apps`-Application synchronisiert ist, und startet ArgoCD danach neu.
+- **k3s-Bootstrap generalisiert:** `ansible/site.yml` verwendet jetzt
+  `{{ ansible_host }}` statt einer hartcodierten Server-IP — das Playbook
+  funktioniert damit für beliebige Zielhosts, nicht nur für `172.17.204.135`.
+- **Harbor:** Die explizite `logs:`-Konfiguration in
+  `apps/core/harbor/helmrelease.yaml` wurde entfernt (ungültige Felder für
+  den verwendeten Helm-Chart).
 
 ---
 
@@ -38,7 +66,7 @@ Phase 5:  Bootstrap ausführen
           → make bootstrap     (k3s via Ansible installieren)
           → make kubeconfig    (kubeconfig lokal verfügbar machen)
           → make test          (Cluster-Verbindung prüfen)
-          → make argocd-bootstrap  (ArgoCD + App-of-Apps installieren)
+          → make argocd-bootstrap  (ArgoCD + GitOps-Applications installieren)
           ✓ Cluster ist jetzt GitOps-fähig
      ↓
 Phase 6:  GitHub-Repo in ArgoCD registrieren
@@ -327,7 +355,8 @@ cd PG-SKIP-Infrastructure
 
 ```bash
 mkdir -p ansible
-mkdir -p argocd
+mkdir -p argocd/core
+mkdir -p apps/core/argocd
 mkdir -p apps/core/traefik
 mkdir -p apps/core/harbor
 mkdir -p apps/core/cert-manager
@@ -373,7 +402,7 @@ git update-index --chmod=+x bootstrap.sh
 ### Schritt 4.6 — `Makefile` anlegen
 
 ```makefile
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-ui
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward
 
 bootstrap:
 	./bootstrap.sh
@@ -387,6 +416,7 @@ kubeconfig:
 test:
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
+# ArgoCD + GitOps-Applications installieren
 argocd-bootstrap:
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
@@ -396,19 +426,37 @@ argocd-bootstrap:
 	@echo "Warte bis ArgoCD bereit ist..."
 	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
 	  deployment/argocd-server -n argocd --timeout=300s
-	KUBECONFIG=./kubeconfig kubectl apply -f argocd/app-of-apps.yaml
+	KUBECONFIG=./kubeconfig kubectl apply -f argocd/
+
+	@echo "Warte, bis die ArgoCD-Application synchronisiert ist..."
+	KUBECONFIG=./kubeconfig kubectl wait \
+	  --for=jsonpath='{.status.sync.status}'=Synced \
+	  application/core-apps -n argocd --timeout=300s
+
+	KUBECONFIG=./kubeconfig kubectl rollout restart \
+	  deployment/argocd-server -n argocd
+
+	KUBECONFIG=./kubeconfig kubectl rollout status \
+	  deployment/argocd-server -n argocd --timeout=300s
+
 	@echo ""
 	@echo "=== ArgoCD Bootstrap abgeschlossen ==="
+	@echo "Cluster ist jetzt GitOps-fähig."
 
 argocd-password:
 	@KUBECONFIG=./kubeconfig kubectl -n argocd get secret argocd-initial-admin-secret \
 	  -o jsonpath="{.data.password}" | base64 -d
 	@echo ""
 
-argocd-ui:
-	@echo "ArgoCD UI: https://localhost:8080  (User: admin)"
-	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:443
+# ArgoCD Web UI per Port-Forward öffnen (Debug/Fallback)
+argocd-port-forward:
+	@echo "ArgoCD UI: http://localhost:8080  (User: admin)"
+	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:80
 ```
+
+> **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
+> Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
+> Port-Forward ist nur noch als Fallback gedacht.
 
 ### Schritt 4.7 — `ansible/inventory.ini.example` anlegen
 
@@ -427,7 +475,7 @@ gaming ansible_host=172.17.204.135 ansible_user=<eigener-username> ansible_ssh_p
 
   vars:
     k3s_version: "v1.35.4+k3s1"
-    k3s_server_ip: "172.17.204.135"
+    k3s_server_ip: "{{ ansible_host }}"
 
   tasks:
 
@@ -476,21 +524,25 @@ gaming ansible_host=172.17.204.135 ansible_user=<eigener-username> ansible_ssh_p
 
 > **Hinweis:** `--disable servicelb` und `--disable traefik` — beide werden über
 > ArgoCD deployt und deshalb bei der k3s-Installation deaktiviert.
+>
+> **Hinweis:** `k3s_server_ip` nutzt jetzt `{{ ansible_host }}` aus dem
+> Inventory statt einer hartcodierten IP — das Playbook funktioniert damit
+> für beliebige Zielhosts, nicht nur für `gaming` / `172.17.204.135`.
 
-### Schritt 4.9 — `argocd/app-of-apps.yaml` anlegen
+### Schritt 4.9 — `argocd/core-apps.yaml` anlegen
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: app-of-apps
+  name: core-apps
   namespace: argocd
 spec:
   project: default
   source:
     repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
     targetRevision: main
-    path: apps/core
+    path: argocd/core
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
@@ -501,6 +553,84 @@ spec:
     syncOptions:
       - CreateNamespace=true
 ```
+
+> Die einzelnen Core-Applications (`argocd.yaml`, `harbor.yaml`,
+> `traefik.yaml`) liegen unter `argocd/core/` — `core-apps.yaml` ist die
+> App-of-Apps, die diesen Ordner überwacht und ihre Inhalte automatisch
+> synchronisiert.
+
+### Schritt 4.9a — ArgoCD-Ingress und Self-Management einrichten
+
+Damit ArgoCD sich selbst über GitOps verwaltet und die UI per Ingress statt
+nur per Port-Forward erreichbar ist, werden drei weitere Dateien angelegt.
+
+**`argocd/core/argocd.yaml`** — ArgoCD verwaltet sich selbst als eigene Application:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
+    targetRevision: main
+    path: apps/core/argocd
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+```
+
+**`apps/core/argocd/configmap.yaml`** — aktiviert `server.insecure`, damit
+Traefik die TLS-Terminierung übernehmen kann:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+data:
+  server.insecure: "true"
+```
+
+**`apps/core/argocd/ingressroute.yaml`** — Traefik IngressRoute für die ArgoCD-UI:
+
+```yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  entryPoints:
+    - web
+    - websecure
+  routes:
+    - kind: Rule
+      match: Host(`argocd.172-17-204-135.sslip.io`)
+      services:
+        - name: argocd-server
+          port: 80
+  tls: {}
+```
+
+> Diese drei Dateien werden von `core-apps` automatisch aus Git synchronisiert
+> — kein manuelles `kubectl apply` nötig. Da die ConfigMap-Änderung einen
+> Neustart des ArgoCD-Servers erfordert, führt `make argocd-bootstrap`
+> (Phase 5.6) diesen Neustart bereits automatisch per `kubectl rollout
+> restart` aus.
 
 ### Schritt 4.10 — Dateien committen
 
@@ -577,11 +707,12 @@ make argocd-bootstrap
 ### Schritt 5.7 — ArgoCD UI öffnen
 
 ```bash
-make argocd-password   # Admin-Passwort anzeigen
-make argocd-ui         # Port-Forward starten
+make argocd-password        # Admin-Passwort anzeigen
+make argocd-port-forward    # Port-Forward starten (Fallback, falls Ingress nicht erreichbar)
 ```
 
-Browser: `https://localhost:8080` | User: `admin`
+Browser (per Ingress, empfohlen): `https://argocd.172-17-204-135.sslip.io:30443` | User: `admin`
+Browser (per Port-Forward, Fallback): `http://localhost:8080` | User: `admin`
 
 ---
 
@@ -615,7 +746,7 @@ sudo kubectl -n argocd label secret pg-skip-repo \
 ### Schritt 6.2 — ArgoCD Applications auf SSH-URL patchen
 
 ```bash
-sudo kubectl patch application app-of-apps -n argocd \
+sudo kubectl patch application core-apps -n argocd \
   --type merge \
   -p '{"spec":{"source":{"repoURL":"git@github.com:fhswf/PG-SKIP-Infrastructure.git"}}}'
 
@@ -627,7 +758,7 @@ sudo kubectl patch application traefik -n argocd \
 ### Schritt 6.3 — YAML-Dateien im Repo korrigieren
 
 ```bash
-sed -i 's|https://github.com/fhswf/PG-SKIP-Infrastructure.git|git@github.com:fhswf/PG-SKIP-Infrastructure.git|g' argocd/*.yaml
+sed -i 's|https://github.com/fhswf/PG-SKIP-Infrastructure.git|git@github.com:fhswf/PG-SKIP-Infrastructure.git|g' argocd/*.yaml argocd/core/*.yaml
 
 git add .
 git commit -m "fix: use SSH URL for ArgoCD repo references"
@@ -702,7 +833,7 @@ spec:
         memory: 256Mi
 ```
 
-**`argocd/traefik.yaml`**
+**`argocd/core/traefik.yaml`**
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -736,7 +867,7 @@ git add .
 git commit -m "feat: Add Traefik ingress controller"
 git push
 
-kubectl apply -f argocd/traefik.yaml
+kubectl apply -f argocd/core/traefik.yaml
 ```
 
 ### Schritt 7.3 — Deployment prüfen
@@ -941,7 +1072,7 @@ spec:
   tls: {}
 ```
 
-**`argocd/harbor.yaml`**
+**`argocd/core/harbor.yaml`**
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -975,7 +1106,7 @@ git add .
 git commit -m "feat: Add Harbor container registry with Traefik IngressRoute"
 git push
 
-kubectl apply -f argocd/harbor.yaml
+kubectl apply -f argocd/core/harbor.yaml
 ```
 
 > **fish shell:** `set -x KUBECONFIG ~/Development/SKIP/PG-SKIP-Infrastructure/kubeconfig`
