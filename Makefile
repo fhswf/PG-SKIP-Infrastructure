@@ -1,5 +1,11 @@
 .PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
 
+# check-env ist aus technischen Gründen das erste Target in der Datei
+# (Variablen/Validierung müssen vor den anderen Targets stehen) und würde
+# damit sonst zum impliziten Default-Goal von `make` werden. bootstrap
+# bleibt das eigentliche Default-Goal.
+.DEFAULT_GOAL := bootstrap
+
 # .env einbinden (steuert per SKIP_ENV, welche Umgebung installiert wird)
 -include .env
 export
