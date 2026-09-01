@@ -18,6 +18,18 @@ Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
   `productive` und `test` durchlaufen aktuell denselben, vollen Ablauf
   (Ansible + kubeconfig + ArgoCD) — die weitere Differenzierung ist noch
   offen (siehe `tasks/todo_env.md`).
+- **LiteLLM als GitOps-Application:** LiteLLM (AI-Gateway/Proxy) wurde aus
+  PG-SKIP-Platform übernommen und läuft jetzt als reguläre
+  ArgoCD-Application (`argocd/core/litellm.yaml`) über das bestehende
+  App-of-Apps, analog zu Traefik/Harbor. Manifeste liegen unter
+  `apps/services/litellm/` (Deployment, Service, ConfigMap via Kustomize),
+  eigener Namespace `litellm`, kein externer Ingress (`ClusterIP`). Details
+  und Betrieb: siehe Phase 9 unten sowie `apps/services/litellm/README.md`.
+- **Secrets bleiben vorerst manuell:** Für LiteLLM (`litellm-secret`,
+  `LITELLM_MASTER_KEY`) wurde entschieden, noch kein Secrets-Tool
+  (SOPS/Sealed Secrets/External Secrets Operator) einzuführen — Secrets
+  werden bis auf Weiteres manuell per `kubectl create secret` angelegt und
+  nie committet. Gilt repo-weit, nicht nur für LiteLLM.
 
 ## Änderungen (06.08.2026)
 
@@ -98,6 +110,11 @@ Phase 8:  Harbor deployen
           → Container Registry via ArgoCD + HelmChart CRD
           → Docker Push/Pull über Port 30443 (HTTPS)
           ✓ Container Images intern pushen und pullen
+     ↓
+Phase 9:  LiteLLM deployen
+          → AI-Gateway via ArgoCD (Kustomize, apps/services/litellm)
+          → litellm-secret manuell anlegen (LITELLM_MASTER_KEY)
+          ✓ Health-Endpoint und Chat-Completion gegen Placeholder-Modell
 ```
 
 ---
@@ -1359,6 +1376,75 @@ sudo docker push harbor.172-17-204-135.sslip.io:30443/skip_applications/hello-wo
 
 ---
 
+## Phase 9 — LiteLLM deployen
+
+LiteLLM ist ein AI-Gateway/Proxy (OpenAI-kompatible API vor beliebigen
+Modell-Backends), übernommen aus PG-SKIP-Platform als Pilot für die
+Überführung von Platform-Services ins GitOps-Repo. Läuft rein intern
+(`ClusterIP`, kein Ingress).
+
+> Manifeste liegen unter `apps/services/litellm/` (Kustomize: Deployment,
+> Service, ConfigMap). Die ArgoCD-`Application` (`argocd/core/litellm.yaml`)
+> wird automatisch vom bestehenden App-of-Apps (`core-apps`) übernommen —
+> kein separater `make`-Schritt nötig, sobald die Datei auf `main` liegt.
+
+### Schritt 9.1 — `litellm-secret` anlegen
+
+> Muss **vor** dem ersten Sync existieren, sonst bleibt der Pod in
+> `CreateContainerConfigError` hängen. Es gibt (noch) keinen
+> repo-weiten Secrets-Mechanismus (SOPS/Sealed Secrets/External Secrets
+> Operator) — das Secret wird manuell angelegt und **nie** committet.
+
+```bash
+KUBECONFIG=./kubeconfig kubectl create namespace litellm --dry-run=client -o yaml | \
+  KUBECONFIG=./kubeconfig kubectl apply -f -
+
+KUBECONFIG=./kubeconfig kubectl create secret generic litellm-secret \
+  --from-literal=LITELLM_MASTER_KEY='<eigener-wert>' \
+  -n litellm
+```
+
+### Schritt 9.2 — Sync prüfen
+
+```bash
+KUBECONFIG=./kubeconfig kubectl get application litellm -n argocd
+KUBECONFIG=./kubeconfig kubectl get pods -n litellm
+```
+
+Erwartete Ausgabe: `SYNC STATUS: Synced`, `HEALTH STATUS: Healthy`,
+Pod `1/1 Running`.
+
+### Schritt 9.3 — Health-Check und Smoke-Test
+
+```bash
+KUBECONFIG=./kubeconfig kubectl port-forward svc/litellm -n litellm 4000:4000
+```
+
+In einem zweiten Terminal:
+
+```bash
+curl http://localhost:4000/health/liveliness
+curl http://localhost:4000/health/readiness
+
+# Chat-Completion gegen das Placeholder-Modell
+curl http://localhost:4000/chat/completions \
+  -H "Authorization: Bearer <LITELLM_MASTER_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"placeholder-model","messages":[{"role":"user","content":"hi"}]}'
+```
+
+Erwartete Ausgabe: beide Health-Checks `HTTP 200`, die Chat-Completion
+liefert die feste Placeholder-Antwort aus `config.yaml` zurück.
+
+> **Platzhalter-Modell:** `config.yaml` nutzt aktuell `mock_response` statt
+> eines echten Backends — im Infra-Cluster ist (noch) kein Ollama erreichbar
+> (im Gegensatz zu `host.k3d.internal` bei PG-SKIP-Platform). Sobald Ollama
+> im Cluster verfügbar ist, dort die echten `litellm_params` (model +
+> api_base) eintragen; das erfordert nur diesen einen Commit, keinen
+> manuellen Cluster-Eingriff.
+
+---
+
 ## Bekannte Probleme & Hinweise
 
 | Problem | Ursache | Lösung |
@@ -1381,6 +1467,7 @@ sudo docker push harbor.172-17-204-135.sslip.io:30443/skip_applications/hello-wo
 | `PathPrefix` mit mehreren Pfaden in Traefik v3 | Traefik v3 erlaubt nur einen Pfad pro Regel | Jeden Pfad als separate Route definieren |
 | Harbor Pods bleiben in `Pending` | PVCs nicht gebunden | `kubectl get pvc -n harbor` prüfen |
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen |
+| LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
 
 ---
 
