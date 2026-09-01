@@ -1,22 +1,41 @@
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
+
+# .env einbinden (steuert per SKIP_ENV, welche Umgebung installiert wird)
+-include .env
+export
+
+SKIP_ENV ?= development
+VALID_ENVS := productive development test
+
+# Prüft, ob SKIP_ENV gesetzt und gültig ist
+check-env:
+ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
+	$(error Ungültiger SKIP_ENV-Wert '$(SKIP_ENV)'. Erlaubt: $(VALID_ENVS). Siehe .env.example)
+endif
+	@echo ">> SKIP_ENV=$(SKIP_ENV)"
 
 # k3s auf dem Server installieren (via Ansible)
-bootstrap:
+# development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
+bootstrap: check-env
+ifeq ($(SKIP_ENV),development)
+	@echo "SKIP_ENV=development: Ansible-Provisioning wird übersprungen (bestehender Server wird verwendet)."
+else
 	./bootstrap.sh
+endif
 
 # kubeconfig vom Server holen und lokal verfügbar machen
-kubeconfig:
+kubeconfig: check-env
 	scp gaming:/etc/rancher/k3s/k3s.yaml ./kubeconfig
 	sed -i 's/127.0.0.1/172.17.204.135/g' ./kubeconfig
 	@echo "kubeconfig gespeichert. Aktivieren mit:"
 	@echo "  export KUBECONFIG=\$$(pwd)/kubeconfig"
 
 # Cluster-Verbindung prüfen
-test:
+test: check-env
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
 # ArgoCD + GitOps-Applications installieren
-argocd-bootstrap:
+argocd-bootstrap: check-env
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
