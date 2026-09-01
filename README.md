@@ -8,6 +8,16 @@
 
 Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
 
+- **Umgebungen via `.env`:** Das Makefile liest jetzt eine `.env`-Datei
+  (Vorlage: `.env.example`) mit der Variable `SKIP_ENV`. Erlaubte Werte:
+  `productive`, `development`, `test`. Ein neues `check-env`-Target
+  validiert den Wert und bricht mit klarer Fehlermeldung ab, falls er
+  fehlt oder ungültig ist. Bei `SKIP_ENV=development` überspringt
+  `make bootstrap` das Ansible-Provisioning, da hier der bestehende
+  Server genutzt wird statt ein eigener Server aufgesetzt zu werden.
+  `productive` und `test` durchlaufen aktuell denselben, vollen Ablauf
+  (Ansible + kubeconfig + ArgoCD) — die weitere Differenzierung ist noch
+  offen (siehe `tasks/todo_env.md`).
 - **LiteLLM als GitOps-Application:** LiteLLM (AI-Gateway/Proxy) wurde aus
   PG-SKIP-Platform übernommen und läuft jetzt als reguläre
   ArgoCD-Application (`argocd/core/litellm.yaml`) über das bestehende
@@ -80,7 +90,9 @@ Phase 4:  Repo-Dateien anlegen
           → Makefile, Ansible, ArgoCD, App-Struktur
      ↓
 Phase 5:  Bootstrap ausführen
-          → make bootstrap     (k3s via Ansible installieren)
+          → .env anlegen und SKIP_ENV setzen (productive/development/test)
+          → make bootstrap     (k3s via Ansible installieren,
+                                 bei SKIP_ENV=development übersprungen)
           → make kubeconfig    (kubeconfig lokal verfügbar machen)
           → make test          (Cluster-Verbindung prüfen)
           → make argocd-bootstrap  (ArgoCD + GitOps-Applications installieren)
@@ -424,22 +436,42 @@ git update-index --chmod=+x bootstrap.sh
 ### Schritt 4.6 — `Makefile` anlegen
 
 ```makefile
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
 
-bootstrap:
+# .env einbinden (steuert per SKIP_ENV, welche Umgebung installiert wird)
+-include .env
+export
+
+SKIP_ENV ?= development
+VALID_ENVS := productive development test
+
+# Prüft, ob SKIP_ENV gesetzt und gültig ist
+check-env:
+ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
+	$(error Ungültiger SKIP_ENV-Wert '$(SKIP_ENV)'. Erlaubt: $(VALID_ENVS). Siehe .env.example)
+endif
+	@echo ">> SKIP_ENV=$(SKIP_ENV)"
+
+# k3s auf dem Server installieren (via Ansible)
+# development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
+bootstrap: check-env
+ifeq ($(SKIP_ENV),development)
+	@echo "SKIP_ENV=development: Ansible-Provisioning wird übersprungen (bestehender Server wird verwendet)."
+else
 	./bootstrap.sh
+endif
 
-kubeconfig:
+kubeconfig: check-env
 	scp gaming:/etc/rancher/k3s/k3s.yaml ./kubeconfig
 	sed -i 's/127.0.0.1/172.17.204.135/g' ./kubeconfig
 	@echo "kubeconfig gespeichert. Aktivieren mit:"
 	@echo "  export KUBECONFIG=$$(pwd)/kubeconfig"
 
-test:
+test: check-env
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
 # ArgoCD + GitOps-Applications installieren
-argocd-bootstrap:
+argocd-bootstrap: check-env
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
@@ -479,6 +511,24 @@ argocd-port-forward:
 > **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
 > Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
 > Port-Forward ist nur noch als Fallback gedacht.
+
+### Schritt 4.6a — `.env.example` anlegen
+
+```dotenv
+# SKIP_ENV steuert, welche Umgebung installiert wird.
+# Erlaubte Werte: productive | development | test
+#
+# productive  -> voller Ablauf (Ansible-Bootstrap + kubeconfig + ArgoCD)
+# development -> kein Ansible-Bootstrap, bestehender Server wird genutzt
+# test        -> aktuell identisch zu productive (Platzhalter, siehe tasks/todo_env.md)
+#
+# Diese Datei nach .env kopieren und anpassen:
+#   cp .env.example .env
+SKIP_ENV=development
+```
+
+> `.env` selbst ist über `.gitignore` ausgeschlossen (analog
+> `ansible/inventory.ini`) — nur `.env.example` wird committet.
 
 ### Schritt 4.7 — `ansible/inventory.ini.example` anlegen
 
@@ -666,6 +716,18 @@ git push
 
 ## Phase 5 — Bootstrap ausführen (auf dem Admin-Rechner)
 
+### Schritt 5.0 — `.env` anlegen
+
+```bash
+cp .env.example .env
+# SKIP_ENV nach Bedarf setzen: productive | development | test
+```
+
+> Bei `SKIP_ENV=development` wird in Schritt 5.3 kein eigener Server
+> provisioniert — dafür muss `ansible/inventory.ini` trotzdem existieren
+> (die anderen Targets greifen weiterhin darauf zu), Schritt 5.2 kann aber
+> übersprungen werden, wenn kein Ansible-Zugriff nötig ist.
+
 ### Schritt 5.1 — `inventory.ini` befüllen
 
 ```bash
@@ -689,6 +751,10 @@ make bootstrap
 
 > ⚠ Nach diesem Schritt läuft k3s, aber der Cluster ist noch **nicht GitOps-fähig**.
 > Erst nach `make argocd-bootstrap` synchronisiert ArgoCD aus Git.
+>
+> Bei `SKIP_ENV=development` überspringt dieser Schritt das
+> Ansible-Provisioning (Meldung „Ansible-Provisioning wird übersprungen“) —
+> es wird davon ausgegangen, dass der Server bereits läuft.
 
 ### Schritt 5.4 — kubeconfig aktivieren
 
