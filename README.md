@@ -441,32 +441,18 @@ mkdir -p apps/services/monitoring
 
 ### Schritt 4.4 — `.gitignore` anlegen
 
-```bash
-cat > .gitignore << 'EOF'
-ansible/inventory.ini
-kubeconfig
-*.pem
-*.key
-id_ed25519*
-!*.pub
-.env
-EOF
-```
+Aktuelle Fassung: [`.gitignore`](.gitignore) im Repo-Root (nicht als
+Codeblock dupliziert, siehe Hinweis zu `ansible/site.yml` in Schritt 4.8).
+Deckt u. a. Ansible-Inventory, kubeconfig, SSH-Keys, `.env` und
+Secrets-Dateien ab.
 
 ### Schritt 4.5 — `bootstrap.sh` anlegen
 
+Aktuelle Fassung: [`bootstrap.sh`](bootstrap.sh) im Repo-Root — ruft
+`ansible-playbook` mit `ansible/inventory.ini` und `ansible/site.yml` auf.
+Danach ausführbar machen:
+
 ```bash
-cat > bootstrap.sh << 'EOF'
-#!/bin/bash
-set -euo pipefail
-
-echo "=== SKIP Bootstrap ==="
-ansible-playbook -i ansible/inventory.ini ansible/site.yml
-echo ""
-echo "=== Bootstrap abgeschlossen ==="
-echo "Nächster Schritt: make kubeconfig"
-EOF
-
 chmod +x bootstrap.sh
 git update-index --chmod=+x bootstrap.sh
 ```
@@ -490,19 +476,9 @@ in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 
 ### Schritt 4.6a — `.env.example` anlegen
 
-```dotenv
-# SKIP_ENV steuert, welche Umgebung installiert wird.
-# Erlaubte Werte: productive | development | test
-#
-# productive  -> voller Ablauf (Ansible-Bootstrap + kubeconfig + ArgoCD)
-# development -> kein Ansible-Bootstrap, bestehender Server wird genutzt
-# test        -> aktuell identisch zu productive (Platzhalter, weitere
-#                Differenzierung noch offen)
-#
-# Diese Datei nach .env kopieren und anpassen:
-#   cp .env.example .env
-SKIP_ENV=development
-```
+Aktuelle Fassung: [`.env.example`](.env.example) im Repo-Root — steuert
+`SKIP_ENV` (`productive`/`development`/`test`) sowie `SKIP_SSH_HOST`/
+`SKIP_SERVER_IP` für den Zielserver (siehe Schritt 4.9a).
 
 > `.env` selbst ist über `.gitignore` ausgeschlossen (analog
 > `ansible/inventory.ini`) — nur `.env.example` wird committet.
@@ -534,154 +510,36 @@ Neuaufbau von dort kopieren.
 
 ### Schritt 4.9 — `argocd/core-apps.yaml` anlegen
 
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: core-apps
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
-    targetRevision: main
-    path: argocd/core
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: argocd
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-```
+Aktuelle Fassung: [`argocd/core-apps.yaml`](argocd/core-apps.yaml) — die
+App-of-Apps (`source.path: argocd/core`), die diesen Ordner überwacht und
+seinen Inhalt automatisch synchronisiert.
 
 > Die einzelnen Core-Applications (`argocd.yaml`, `harbor.yaml`,
-> `traefik.yaml`) liegen unter `argocd/core/` — `core-apps.yaml` ist die
-> App-of-Apps, die diesen Ordner überwacht und ihre Inhalte automatisch
-> synchronisiert.
+> `traefik.yaml`, `litellm.yaml`) liegen unter `argocd/core/`.
 
 ### Schritt 4.9a — ArgoCD-Ingress und Self-Management einrichten
 
 Damit ArgoCD sich selbst über GitOps verwaltet und die UI per Ingress statt
-nur per Port-Forward erreichbar ist, werden drei weitere Dateien angelegt.
+nur per Port-Forward erreichbar ist, werden vier weitere Dateien angelegt —
+aktuelle Fassungen jeweils direkt im Repo, hier nicht dupliziert (siehe
+Hinweis zu `ansible/site.yml` in Schritt 4.8):
 
-> **Zentraler Cluster-Host:** Die IngressRoute unten (und die von Harbor,
+| Datei | Zweck |
+|---|---|
+| [`argocd/core/argocd.yaml`](argocd/core/argocd.yaml) | ArgoCD verwaltet sich selbst als eigene Application (`source.path: apps/core/argocd`) |
+| [`apps/core/argocd/configmap.yaml`](apps/core/argocd/configmap.yaml) | aktiviert `server.insecure`, damit Traefik die TLS-Terminierung übernehmen kann |
+| [`apps/core/argocd/ingressroute.yaml`](apps/core/argocd/ingressroute.yaml) | Traefik IngressRoute für die ArgoCD-UI |
+| [`apps/core/argocd/kustomization.yaml`](apps/core/argocd/kustomization.yaml) | bindet `../cluster-host` ein und ersetzt den Host-Teil in der IngressRoute oben per Kustomize `replacements` |
+
+> **Zentraler Cluster-Host:** Die IngressRoute oben (und die von Harbor,
 > Phase 8) beziehen den Hostnamen nicht mehr direkt, sondern über
 > [`apps/core/cluster-host/kustomization.yaml`](apps/core/cluster-host/kustomization.yaml) —
 > eine `configMapGenerator`-Datei, die den Wert `172-17-204-135` einmalig
 > definiert. Bei einem Wechsel des Zielservers **nur diese eine Datei**
 > ändern (siehe Kommentar darin) statt jede IngressRoute einzeln. Beide
-> Ordner (`apps/core/argocd`, `apps/core/harbor`) binden sie über eine
+> Ordner (`apps/core/argocd`, `apps/core/harbor`) binden sie über ihre
 > eigene `kustomization.yaml` mit `resources: [../cluster-host, …]` und
-> Kustomize `replacements` ein — siehe die `kustomization.yaml` unten bzw.
-> in Phase 8.1.
-
-**`apps/core/cluster-host/kustomization.yaml`**:
-
-```yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-
-configMapGenerator:
-  - name: skip-cluster-host
-    literals:
-      - SERVER_HOST=172-17-204-135
-
-generatorOptions:
-  disableNameSuffixHash: true
-```
-
-**`argocd/core/argocd.yaml`** — ArgoCD verwaltet sich selbst als eigene Application:
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: argocd
-  namespace: argocd
-spec:
-  project: default
-
-  source:
-    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
-    targetRevision: main
-    path: apps/core/argocd
-
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: argocd
-
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-```
-
-**`apps/core/argocd/configmap.yaml`** — aktiviert `server.insecure`, damit
-Traefik die TLS-Terminierung übernehmen kann:
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: argocd-cmd-params-cm
-  namespace: argocd
-data:
-  server.insecure: "true"
-```
-
-**`apps/core/argocd/ingressroute.yaml`** — Traefik IngressRoute für die ArgoCD-UI:
-
-```yaml
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
-metadata:
-  name: argocd
-  namespace: argocd
-spec:
-  entryPoints:
-    - web
-    - websecure
-  routes:
-    - kind: Rule
-      match: Host(`argocd.172-17-204-135.sslip.io`)
-      services:
-        - name: argocd-server
-          port: 80
-  tls: {}
-```
-
-**`apps/core/argocd/kustomization.yaml`** — bindet `../cluster-host` ein und
-ersetzt den Host-Teil in der `IngressRoute` oben per Kustomize `replacements`:
-
-```yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-
-resources:
-  - ../cluster-host
-  - configmap.yaml
-  - ingressroute.yaml
-
-replacements:
-  - source:
-      kind: ConfigMap
-      name: skip-cluster-host
-      fieldPath: data.SERVER_HOST
-    targets:
-      - select:
-          kind: IngressRoute
-          name: argocd
-        fieldPaths:
-          - spec.routes.0.match
-        options:
-          delimiter: "."
-          index: 1
-```
+> Kustomize `replacements` ein.
 
 > Diese Dateien werden von `core-apps` automatisch aus Git synchronisiert
 > — kein manuelles `kubectl apply` nötig. Da die ConfigMap-Änderung einen
@@ -854,82 +712,14 @@ Traefik läuft als **NodePort** — kein MetalLB erforderlich.
 
 ### Schritt 7.1 — Manifeste anlegen
 
-**`apps/core/traefik/namespace.yaml`**
+Aktuelle Fassungen jeweils im Repo, hier nicht dupliziert (siehe Hinweis zu
+`ansible/site.yml` in Schritt 4.8):
 
-```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: traefik
-```
-
-**`apps/core/traefik/helmrelease.yaml`**
-
-```yaml
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: traefik
-  namespace: kube-system
-spec:
-  repo: https://helm.traefik.io/traefik
-  chart: traefik
-  targetNamespace: traefik
-  version: "33.2.1"
-  valuesContent: |-
-    deployment:
-      replicas: 1
-
-    service:
-      type: NodePort
-
-    ports:
-      web:
-        nodePort: 30080
-      websecure:
-        nodePort: 30443
-
-    ingressRoute:
-      dashboard:
-        enabled: true
-
-    logs:
-      general:
-        level: INFO
-
-    resources:
-      requests:
-        cpu: 100m
-        memory: 128Mi
-      limits:
-        cpu: 500m
-        memory: 256Mi
-```
-
-**`argocd/core/traefik.yaml`**
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: traefik
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
-    targetRevision: main
-    path: apps/core/traefik
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: traefik
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-```
+| Datei | Zweck |
+|---|---|
+| [`apps/core/traefik/namespace.yaml`](apps/core/traefik/namespace.yaml) | Namespace `traefik` |
+| [`apps/core/traefik/helmrelease.yaml`](apps/core/traefik/helmrelease.yaml) | Helm-Chart via `HelmChart`-CRD, `NodePort` 30080/30443, Dashboard aktiviert |
+| [`argocd/core/traefik.yaml`](argocd/core/traefik.yaml) | ArgoCD-Application, `source.path: apps/core/traefik` |
 
 ### Schritt 7.2 — Pushen und ArgoCD Application anlegen
 
@@ -988,137 +778,16 @@ Harbor ist die Container Registry für das SKIP-Projekt.
 
 > Auf dem **lokalen Rechner** ausführen.
 
-**`apps/core/harbor/namespace.yaml`**
+Aktuelle Fassungen jeweils im Repo, hier nicht dupliziert (siehe Hinweis zu
+`ansible/site.yml` in Schritt 4.8):
 
-```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: harbor
-```
-
-**`apps/core/harbor/helmrelease.yaml`**
-
-Aktuelle Fassung: siehe [`apps/core/harbor/helmrelease.yaml`](apps/core/harbor/helmrelease.yaml)
-im Repo (nicht als Codeblock dupliziert, siehe Hinweis zu `ansible/site.yml`
-in Schritt 4.8). Wichtigste Werte: `externalURL` (Traefik-IngressRoute,
-HTTPS/30443 — muss manuell synchron zu `apps/core/cluster-host/` gehalten
-werden, siehe Kommentar in der Datei), `expose.type: clusterIP` (Harbor-
-eigener Ingress verursacht Probleme mit Docker Push über Traefik),
-`harborAdminPassword` (Default — **sofort nach Schritt 8.6 ändern**),
-`registry.relativeurls: true` (korrekte Traefik-Weiterleitung).
-
-**`apps/core/harbor/kustomization.yaml`**
-
-Bindet `../cluster-host` (zentrale Quelle für den Ingress-Hostnamen, siehe
-Schritt 4.9a) per Kustomize `replacements` in die `IngressRoute` unten ein,
-zusätzlich zu den drei Manifesten oben:
-
-```yaml
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-
-resources:
-  - ../cluster-host
-  - namespace.yaml
-  - helmrelease.yaml
-  - ingressroute.yaml
-
-replacements:
-  - source:
-      kind: ConfigMap
-      name: skip-cluster-host
-      fieldPath: data.SERVER_HOST
-    targets:
-      - select:
-          kind: IngressRoute
-          name: harbor
-        fieldPaths:
-          - spec.routes.0.match
-          - spec.routes.1.match
-          - spec.routes.2.match
-          - spec.routes.3.match
-          - spec.routes.4.match
-        options:
-          delimiter: "."
-          index: 1
-```
-
-**`apps/core/harbor/ingressroute.yaml`**
-
-> Traefik IngressRoute statt Harbor-eigenem Ingress.
-> `websecure` + `tls: {}` stellt Harbor über HTTPS bereit (selbstsigniertes Zertifikat).
-> Jeder Pfad als eigene Route mit `priority: 100` — Traefik v3 erlaubt nur einen
-> Pfad pro `PathPrefix` Regel.
-
-```yaml
-apiVersion: traefik.io/v1alpha1
-kind: IngressRoute
-metadata:
-  name: harbor
-  namespace: harbor
-spec:
-  entryPoints:
-    - web
-    - websecure
-  routes:
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/api/`)
-      kind: Rule
-      priority: 100
-      services:
-        - name: harbor-core
-          port: 80
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/service/`)
-      kind: Rule
-      priority: 100
-      services:
-        - name: harbor-core
-          port: 80
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/v2/`)
-      kind: Rule
-      priority: 100
-      services:
-        - name: harbor-core
-          port: 80
-    - match: Host(`harbor.172-17-204-135.sslip.io`) && PathPrefix(`/c/`)
-      kind: Rule
-      priority: 100
-      services:
-        - name: harbor-core
-          port: 80
-    - match: Host(`harbor.172-17-204-135.sslip.io`)
-      kind: Rule
-      priority: 10
-      services:
-        - name: harbor-portal
-          port: 80
-  tls: {}
-```
-
-**`argocd/core/harbor.yaml`**
-
-```yaml
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: harbor
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
-    targetRevision: main
-    path: apps/core/harbor
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: harbor
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-```
+| Datei | Zweck |
+|---|---|
+| [`apps/core/harbor/namespace.yaml`](apps/core/harbor/namespace.yaml) | Namespace `harbor` |
+| [`apps/core/harbor/helmrelease.yaml`](apps/core/harbor/helmrelease.yaml) | Helm-Chart via `HelmChart`-CRD. Wichtigste Werte: `externalURL` (Traefik-IngressRoute, HTTPS/30443 — muss manuell synchron zu `apps/core/cluster-host/` gehalten werden, siehe Kommentar in der Datei), `expose.type: clusterIP` (Harbor-eigener Ingress verursacht Probleme mit Docker Push über Traefik), `harborAdminPassword` (Default — **sofort nach Schritt 8.6 ändern**), `registry.relativeurls: true` (korrekte Traefik-Weiterleitung) |
+| [`apps/core/harbor/kustomization.yaml`](apps/core/harbor/kustomization.yaml) | bindet `../cluster-host` (siehe Schritt 4.9a) per Kustomize `replacements` in die `IngressRoute` ein |
+| [`apps/core/harbor/ingressroute.yaml`](apps/core/harbor/ingressroute.yaml) | Traefik IngressRoute statt Harbor-eigenem Ingress. `websecure` + `tls: {}` stellt Harbor über HTTPS bereit (selbstsigniertes Zertifikat); jeder Pfad als eigene Route mit `priority: 100`, da Traefik v3 nur einen Pfad pro `PathPrefix`-Regel erlaubt |
+| [`argocd/core/harbor.yaml`](argocd/core/harbor.yaml) | ArgoCD-Application, `source.path: apps/core/harbor` |
 
 ### Schritt 8.2 — Pushen und ArgoCD Application anlegen
 
