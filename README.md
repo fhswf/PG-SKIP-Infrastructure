@@ -1,8 +1,44 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 01.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 05.09.2026
 
 ---
+
+## Änderungen (05.09.2026)
+
+Nacharbeit aus einer formalen Repo-Inspektion (Protokoll liegt außerhalb
+dieses Repos in der Team-1-internen Ablage):
+
+- **Zielhost generalisiert (Makefile + Manifeste):** Der Änderungslog vom
+  06.08.2026 behauptete, das Setup sei „für beliebige Zielhosts“
+  generalisiert — tatsächlich betraf das nur `ansible/site.yml`. Jetzt sind
+  auch `make kubeconfig` (`SKIP_SSH_HOST`/`SKIP_SERVER_IP` in `.env`, siehe
+  `.env.example`) und die IngressRoute-Hostnamen von ArgoCD/Harbor
+  (zentrale Quelle: `apps/core/cluster-host/kustomization.yaml`, per
+  Kustomize `replacements` in beide IngressRoutes eingespeist)
+  konfigurierbar, statt an >8 Stellen hartcodiert zu sein. **Nicht
+  abgedeckt:** `externalURL` in `apps/core/harbor/helmrelease.yaml` bleibt
+  bewusst hartcodiert (Begründung im Kommentar dort) und muss bei einem
+  Host-Wechsel manuell nachgezogen werden.
+- **Harbor `externalURL` korrigiert:** README dokumentierte
+  `http://…:30080`, tatsächlich deployt ist `https://…:30443` (siehe
+  Phase 8.5). Die Anleitung in Schritt 8.1 wurde an den tatsächlichen,
+  funktionierenden Stand angepasst.
+- **`ansible/site.yml`-Codeblock entfernt:** Schritt 4.8 dupliziert die
+  Playbook-Inhalte nicht mehr als Codeblock (der war nach mehreren
+  Weiterentwicklungen der echten Datei veraltet), sondern verweist direkt
+  auf `ansible/site.yml`.
+- **Tote Verweise auf `tasks/` entfernt:** Vier Stellen (README,
+  `apps/services/litellm/README.md`) verwiesen auf einen `tasks/`-Ordner,
+  der nie Teil dieses Repos war (lokale Team-1-Ablage). Verweise entfernt
+  bzw. auf projektinterne Nachverfolgung umformuliert.
+- **`apps/core/README.md` und `apps/services/README.md`** waren leere
+  Platzhalter — jetzt mit einer kurzen Übersicht befüllt.
+- **Kleinere Aufräumarbeiten:** widersprüchlicher Docker-Compose-Kommentar
+  in `ansible/site.yml` entfernt (Setup läuft ohne Docker); Übersichtstabelle
+  „Wo laufen welche Befehle?“ um die Server-seitigen Schritte aus Phase 6.1
+  und 8.3 ergänzt; Warnhinweis zum Harbor-Admin-Passwort (Schritt 8.6)
+  verstärkt.
 
 ## Änderungen (01.09.2026)
 
@@ -17,7 +53,7 @@ Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
   Server genutzt wird statt ein eigener Server aufgesetzt zu werden.
   `productive` und `test` durchlaufen aktuell denselben, vollen Ablauf
   (Ansible + kubeconfig + ArgoCD) — die weitere Differenzierung ist noch
-  offen (siehe `tasks/todo_env.md`).
+  offen (Team-1-intern nachverfolgt, nicht Teil dieses Repos).
 - **LiteLLM als GitOps-Application:** LiteLLM (AI-Gateway/Proxy) wurde aus
   PG-SKIP-Platform übernommen und läuft jetzt als reguläre
   ArgoCD-Application (`argocd/core/litellm.yaml`) über das bestehende
@@ -69,8 +105,10 @@ Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
 
 | Schritt | Wo ausführen |
 |---|---|
-| Server aktualisieren, Docker stoppen, k3s reset | SSH auf FH-Server |
-| Repo klonen, Ansible, kubectl, make | Lokaler Rechner (Terminal) |
+| Server aktualisieren, Docker stoppen, k3s reset (Phase 3) | SSH auf FH-Server |
+| Deploy Key als Secret hinterlegen (Phase 6.1) | SSH auf FH-Server |
+| containerd für HTTPS-Registry konfigurieren (Phase 8.3) | SSH auf FH-Server |
+| Repo klonen, Ansible, kubectl, make (alle übrigen Schritte) | Lokaler Rechner (Terminal) |
 
 > Ansible, kubectl, helm und make werden direkt auf dem lokalen Rechner installiert.
 > Es wird kein Docker Container benötigt.
@@ -435,82 +473,20 @@ git update-index --chmod=+x bootstrap.sh
 
 ### Schritt 4.6 — `Makefile` anlegen
 
-```makefile
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
-
-# .env einbinden (steuert per SKIP_ENV, welche Umgebung installiert wird)
--include .env
-export
-
-SKIP_ENV ?= development
-VALID_ENVS := productive development test
-
-# Prüft, ob SKIP_ENV gesetzt und gültig ist
-check-env:
-ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
-	$(error Ungültiger SKIP_ENV-Wert '$(SKIP_ENV)'. Erlaubt: $(VALID_ENVS). Siehe .env.example)
-endif
-	@echo ">> SKIP_ENV=$(SKIP_ENV)"
-
-# k3s auf dem Server installieren (via Ansible)
-# development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
-bootstrap: check-env
-ifeq ($(SKIP_ENV),development)
-	@echo "SKIP_ENV=development: Ansible-Provisioning wird übersprungen (bestehender Server wird verwendet)."
-else
-	./bootstrap.sh
-endif
-
-kubeconfig: check-env
-	scp gaming:/etc/rancher/k3s/k3s.yaml ./kubeconfig
-	sed -i 's/127.0.0.1/172.17.204.135/g' ./kubeconfig
-	@echo "kubeconfig gespeichert. Aktivieren mit:"
-	@echo "  export KUBECONFIG=$$(pwd)/kubeconfig"
-
-test: check-env
-	KUBECONFIG=./kubeconfig kubectl get nodes
-
-# ArgoCD + GitOps-Applications installieren
-argocd-bootstrap: check-env
-	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
-	  KUBECONFIG=./kubeconfig kubectl apply -f -
-	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
-	  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml \
-	  --server-side
-	@echo "Warte bis ArgoCD bereit ist..."
-	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
-	  deployment/argocd-server -n argocd --timeout=300s
-	KUBECONFIG=./kubeconfig kubectl apply -f argocd/
-
-	@echo "Warte, bis die ArgoCD-Application synchronisiert ist..."
-	KUBECONFIG=./kubeconfig kubectl wait \
-	  --for=jsonpath='{.status.sync.status}'=Synced \
-	  application/core-apps -n argocd --timeout=300s
-
-	KUBECONFIG=./kubeconfig kubectl rollout restart \
-	  deployment/argocd-server -n argocd
-
-	KUBECONFIG=./kubeconfig kubectl rollout status \
-	  deployment/argocd-server -n argocd --timeout=300s
-
-	@echo ""
-	@echo "=== ArgoCD Bootstrap abgeschlossen ==="
-	@echo "Cluster ist jetzt GitOps-fähig."
-
-argocd-password:
-	@KUBECONFIG=./kubeconfig kubectl -n argocd get secret argocd-initial-admin-secret \
-	  -o jsonpath="{.data.password}" | base64 -d
-	@echo ""
-
-# ArgoCD Web UI per Port-Forward öffnen (Debug/Fallback)
-argocd-port-forward:
-	@echo "ArgoCD UI: http://localhost:8080  (User: admin)"
-	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:80
-```
+Wie bei `ansible/site.yml` (Schritt 4.8) wird der Inhalt hier **nicht** als
+Codeblock dupliziert — frühere Duplikate in dieser Anleitung liefen nach
+Weiterentwicklung der Datei auseinander. Die aktuell gültige Fassung liegt
+in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
+`test`, `argocd-bootstrap`, `argocd-password`, `argocd-port-forward`,
+`check-env`.
 
 > **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
 > Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
 > Port-Forward ist nur noch als Fallback gedacht.
+>
+> **Hinweis:** Zielserver (`SKIP_SSH_HOST`, `SKIP_SERVER_IP`) sind über
+> `.env` konfigurierbar (siehe `.env.example`), Defaults entsprechen dem
+> aktuellen FH-Server.
 
 ### Schritt 4.6a — `.env.example` anlegen
 
@@ -520,7 +496,8 @@ argocd-port-forward:
 #
 # productive  -> voller Ablauf (Ansible-Bootstrap + kubeconfig + ArgoCD)
 # development -> kein Ansible-Bootstrap, bestehender Server wird genutzt
-# test        -> aktuell identisch zu productive (Platzhalter, siehe tasks/todo_env.md)
+# test        -> aktuell identisch zu productive (Platzhalter, weitere
+#                Differenzierung noch offen)
 #
 # Diese Datei nach .env kopieren und anpassen:
 #   cp .env.example .env
@@ -539,65 +516,19 @@ gaming ansible_host=172.17.204.135 ansible_user=<eigener-username> ansible_ssh_p
 
 ### Schritt 4.8 — `ansible/site.yml` anlegen
 
-```yaml
----
-- name: SKIP Bootstrap — k3s auf FH-Server installieren
-  hosts: server
-  become: true
-
-  vars:
-    k3s_version: "v1.35.4+k3s1"
-    k3s_server_ip: "{{ ansible_host }}"
-
-  tasks:
-
-    - name: Pakete aktualisieren
-      apt:
-        update_cache: yes
-        upgrade: dist
-
-    - name: Benötigte Pakete installieren
-      apt:
-        name: [curl, git, jq, open-iscsi, nfs-common]
-        state: present
-
-    - name: k3s installieren
-      shell: |
-        curl -sfL https://get.k3s.io | \
-          INSTALL_K3S_VERSION="{{ k3s_version }}" \
-          sh -s - server \
-          --disable servicelb \
-          --disable traefik \
-          --write-kubeconfig-mode 0644
-      args:
-        creates: /usr/local/bin/k3s
-
-    - name: Warten bis k3s API erreichbar ist
-      wait_for:
-        host: 127.0.0.1
-        port: 6443
-        delay: 5
-        timeout: 120
-
-    - name: kubeconfig lokal verfügbar machen
-      fetch:
-        src: /etc/rancher/k3s/k3s.yaml
-        dest: "{{ playbook_dir }}/../kubeconfig"
-        flat: true
-
-    - name: Server-IP in kubeconfig eintragen
-      delegate_to: localhost
-      become: false
-      replace:
-        path: "{{ playbook_dir }}/../kubeconfig"
-        regexp: 'https://127.0.0.1:6443'
-        replace: "https://{{ k3s_server_ip }}:6443"
-```
+Die vollständige, aktuell gültige Fassung des Playbooks liegt in der Datei
+[`ansible/site.yml`](ansible/site.yml) — sie wird hier bewusst **nicht** als
+Codeblock dupliziert, da frühere Duplikate in dieser Anleitung nach
+Weiterentwicklung der Datei veraltet sind (Swap-Deaktivierung, Kernel-Module,
+Sysctl-Parameter, `iscsid`-Aktivierung und `--tls-san`-Flag kamen später
+dazu, ohne dass der Codeblock hier nachgezogen wurde). Für Schritt 4.8 die
+Datei `ansible/site.yml` direkt aus dem Repo übernehmen bzw. bei einem
+Neuaufbau von dort kopieren.
 
 > **Hinweis:** `--disable servicelb` und `--disable traefik` — beide werden über
 > ArgoCD deployt und deshalb bei der k3s-Installation deaktiviert.
 >
-> **Hinweis:** `k3s_server_ip` nutzt jetzt `{{ ansible_host }}` aus dem
+> **Hinweis:** `k3s_server_ip` nutzt `{{ ansible_host }}` aus dem
 > Inventory statt einer hartcodierten IP — das Playbook funktioniert damit
 > für beliebige Zielhosts, nicht nur für `gaming` / `172.17.204.135`.
 
@@ -635,6 +566,32 @@ spec:
 
 Damit ArgoCD sich selbst über GitOps verwaltet und die UI per Ingress statt
 nur per Port-Forward erreichbar ist, werden drei weitere Dateien angelegt.
+
+> **Zentraler Cluster-Host:** Die IngressRoute unten (und die von Harbor,
+> Phase 8) beziehen den Hostnamen nicht mehr direkt, sondern über
+> [`apps/core/cluster-host/kustomization.yaml`](apps/core/cluster-host/kustomization.yaml) —
+> eine `configMapGenerator`-Datei, die den Wert `172-17-204-135` einmalig
+> definiert. Bei einem Wechsel des Zielservers **nur diese eine Datei**
+> ändern (siehe Kommentar darin) statt jede IngressRoute einzeln. Beide
+> Ordner (`apps/core/argocd`, `apps/core/harbor`) binden sie über eine
+> eigene `kustomization.yaml` mit `resources: [../cluster-host, …]` und
+> Kustomize `replacements` ein — siehe die `kustomization.yaml` unten bzw.
+> in Phase 8.1.
+
+**`apps/core/cluster-host/kustomization.yaml`**:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+configMapGenerator:
+  - name: skip-cluster-host
+    literals:
+      - SERVER_HOST=172-17-204-135
+
+generatorOptions:
+  disableNameSuffixHash: true
+```
 
 **`argocd/core/argocd.yaml`** — ArgoCD verwaltet sich selbst als eigene Application:
 
@@ -698,7 +655,35 @@ spec:
   tls: {}
 ```
 
-> Diese drei Dateien werden von `core-apps` automatisch aus Git synchronisiert
+**`apps/core/argocd/kustomization.yaml`** — bindet `../cluster-host` ein und
+ersetzt den Host-Teil in der `IngressRoute` oben per Kustomize `replacements`:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../cluster-host
+  - configmap.yaml
+  - ingressroute.yaml
+
+replacements:
+  - source:
+      kind: ConfigMap
+      name: skip-cluster-host
+      fieldPath: data.SERVER_HOST
+    targets:
+      - select:
+          kind: IngressRoute
+          name: argocd
+        fieldPaths:
+          - spec.routes.0.match
+        options:
+          delimiter: "."
+          index: 1
+```
+
+> Diese Dateien werden von `core-apps` automatisch aus Git synchronisiert
 > — kein manuelles `kubectl apply` nötig. Da die ConfigMap-Änderung einen
 > Neustart des ArgoCD-Servers erfordert, führt `make argocd-bootstrap`
 > (Phase 5.6) diesen Neustart bereits automatisch per `kubectl rollout
@@ -1014,99 +999,49 @@ metadata:
 
 **`apps/core/harbor/helmrelease.yaml`**
 
+Aktuelle Fassung: siehe [`apps/core/harbor/helmrelease.yaml`](apps/core/harbor/helmrelease.yaml)
+im Repo (nicht als Codeblock dupliziert, siehe Hinweis zu `ansible/site.yml`
+in Schritt 4.8). Wichtigste Werte: `externalURL` (Traefik-IngressRoute,
+HTTPS/30443 — muss manuell synchron zu `apps/core/cluster-host/` gehalten
+werden, siehe Kommentar in der Datei), `expose.type: clusterIP` (Harbor-
+eigener Ingress verursacht Probleme mit Docker Push über Traefik),
+`harborAdminPassword` (Default — **sofort nach Schritt 8.6 ändern**),
+`registry.relativeurls: true` (korrekte Traefik-Weiterleitung).
+
+**`apps/core/harbor/kustomization.yaml`**
+
+Bindet `../cluster-host` (zentrale Quelle für den Ingress-Hostnamen, siehe
+Schritt 4.9a) per Kustomize `replacements` in die `IngressRoute` unten ein,
+zusätzlich zu den drei Manifesten oben:
+
 ```yaml
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: harbor
-  namespace: kube-system
-spec:
-  repo: https://helm.goharbor.io
-  chart: harbor
-  targetNamespace: harbor
-  version: "1.16.0"
-  valuesContent: |-
-    # externalURL auf HTTP/30080 — Harbor selbst kennt kein HTTPS
-    externalURL: http://harbor.172-17-204-135.sslip.io:30080
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
 
-    # ClusterIP statt Ingress — Traefik IngressRoute übernimmt das Routing
-    # Harbor-eigener Ingress verursacht Probleme mit Docker Push über Traefik
-    expose:
-      type: clusterIP
-      tls:
-        enabled: false
+resources:
+  - ../cluster-host
+  - namespace.yaml
+  - helmrelease.yaml
+  - ingressroute.yaml
 
-    harborAdminPassword: "Harbor12345"
-
-    persistence:
-      enabled: true
-      resourcePolicy: keep
-      persistentVolumeClaim:
-        registry:
-          storageClass: local-path
-          size: 20Gi
-        jobservice:
-          jobLog:
-            storageClass: local-path
-            size: 1Gi
-        database:
-          storageClass: local-path
-          size: 1Gi
-        redis:
-          storageClass: local-path
-          size: 1Gi
-        trivy:
-          storageClass: local-path
-          size: 5Gi
-
-    core:
-      resources:
-        requests:
-          memory: 256Mi
-          cpu: 100m
-        limits:
-          memory: 512Mi
-          cpu: 500m
-
-    registry:
-      relativeurls: true    # Relative Upload-URLs für korrekte Traefik-Weiterleitung
-      resources:
-        requests:
-          memory: 256Mi
-          cpu: 100m
-        limits:
-          memory: 512Mi
-          cpu: 500m
-
-    database:
-      internal:
-        resources:
-          requests:
-            memory: 256Mi
-            cpu: 100m
-          limits:
-            memory: 512Mi
-            cpu: 500m
-
-    redis:
-      internal:
-        resources:
-          requests:
-            memory: 64Mi
-            cpu: 50m
-          limits:
-            memory: 256Mi
-            cpu: 250m
-
-    trivy:
-      enabled: true
-      resources:
-        requests:
-          memory: 256Mi
-          cpu: 100m
-        limits:
-          memory: 512Mi
-          cpu: 500m
+replacements:
+  - source:
+      kind: ConfigMap
+      name: skip-cluster-host
+      fieldPath: data.SERVER_HOST
+    targets:
+      - select:
+          kind: IngressRoute
+          name: harbor
+        fieldPaths:
+          - spec.routes.0.match
+          - spec.routes.1.match
+          - spec.routes.2.match
+          - spec.routes.3.match
+          - spec.routes.4.match
+        options:
+          delimiter: "."
+          index: 1
 ```
 
 **`apps/core/harbor/ingressroute.yaml`**
@@ -1268,6 +1203,14 @@ Browser: `https://harbor.172-17-204-135.sslip.io:30443`
 | Passwort | `Harbor12345` (Default — sofort ändern!) |
 
 ### Schritt 8.6 — Admin-Passwort ändern
+
+> ⚠ **Sicherheitshinweis:** `apps/core/harbor/helmrelease.yaml` legt beim
+> Deploy das Passwort `Harbor12345` im Klartext fest (Helm-Chart-Standard,
+> nichts erzwingt danach einen Wechsel). Solange dieser Schritt nicht
+> durchgeführt wurde, kann sich **jede Person mit Lesezugriff auf dieses
+> Repo** als Harbor-Admin anmelden. Diesen Schritt daher **unmittelbar**
+> nach dem ersten erfolgreichen Deployment durchführen, nicht erst bei
+> Bedarf.
 
 ```
 Admin (oben rechts) → User Profile → Change Password

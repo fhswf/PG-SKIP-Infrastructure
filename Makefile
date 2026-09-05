@@ -13,6 +13,13 @@ export
 SKIP_ENV ?= development
 VALID_ENVS := productive development test
 
+# Zielserver: SSH-Alias (siehe ~/.ssh/config, Phase 2.3) und öffentliche IP.
+# Defaults entsprechen dem aktuellen FH-Server (gaming); für einen anderen
+# Zielhost beides in .env überschreiben. Für die Ingress-Hostnamen
+# (sslip.io) siehe apps/core/cluster-host/kustomization.yaml.
+SKIP_SSH_HOST ?= gaming
+SKIP_SERVER_IP ?= 172.17.204.135
+
 # Prüft, ob SKIP_ENV gesetzt und gültig ist
 check-env:
 ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
@@ -31,8 +38,8 @@ endif
 
 # kubeconfig vom Server holen und lokal verfügbar machen
 kubeconfig: check-env
-	scp gaming:/etc/rancher/k3s/k3s.yaml ./kubeconfig
-	sed -i 's/127.0.0.1/172.17.204.135/g' ./kubeconfig
+	scp $(SKIP_SSH_HOST):/etc/rancher/k3s/k3s.yaml ./kubeconfig
+	sed -i 's/127.0.0.1/$(SKIP_SERVER_IP)/g' ./kubeconfig
 	@echo "kubeconfig gespeichert. Aktivieren mit:"
 	@echo "  export KUBECONFIG=\$$(pwd)/kubeconfig"
 
