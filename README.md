@@ -1,8 +1,24 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 05.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 15.09.2026
 
 ---
+
+## Änderungen (15.09.2026)
+
+- **Sealed Secrets eingeführt:** Nach Abwägung von Sealed Secrets, External
+  Secrets Operator und SOPS fiel die Wahl auf Sealed Secrets (Bitnami) —
+  läuft komplett im eigenen Cluster, kein externes Vault-Backend nötig.
+  Neue ArgoCD-Application (`argocd/core/sealed-secrets.yaml`), Manifeste
+  unter `apps/core/sealed-secrets/` (HelmChart-CRD, Chart `2.20.0` /
+  Controller `v0.40.0`). Details: siehe Phase 11 unten.
+- **Secrets-Strategie damit teilweise revidiert:** Die frühere Entscheidung
+  „Secrets bleiben vorerst manuell“ (siehe Eintrag 01.09.2026) gilt ab
+  sofort nur noch für bereits bestehende Secrets (`litellm-secret`,
+  `minio-secret`) — deren Migration ist als offener Punkt in Phase 11
+  dokumentiert, da ihre Klartextwerte nirgends gespeichert und daher nicht
+  automatisiert übernehmbar sind. Alle neuen Secrets sollen ab jetzt als
+  `SealedSecret` committet werden.
 
 ## Änderungen (05.09.2026)
 
@@ -166,6 +182,11 @@ Phase 10: MinIO deployen
           → S3-Objektspeicher via ArgoCD (Kustomize, apps/services/minio)
           → minio-secret manuell anlegen (MINIO_ROOT_USER/MINIO_ROOT_PASSWORD)
           ✓ Health-Endpoint und Web-Console erreichbar
+     ↓
+Phase 11: Sealed Secrets installieren
+          → Controller via ArgoCD (HelmChart CRD, apps/core/sealed-secrets)
+          → kubeseal-CLI installieren, Schlüssel-Backup sichern
+          ✓ Secrets künftig als SealedSecret committebar statt manuell
 ```
 
 ---
@@ -1127,6 +1148,123 @@ Erwartete Ausgabe: `HTTP 200`. Die Web-Console ist unter
 
 ---
 
+## Phase 11 — Sealed Secrets installieren
+
+Bislang wurden Secrets (`litellm-secret`, `minio-secret`) manuell per
+`kubectl create secret` angelegt und nie committet — das funktioniert,
+lässt sich aber nicht in GitOps abbilden (ArgoCD sieht die Secrets nicht,
+ein Cluster-Rebuild erfordert manuelles Nacharbeiten).
+[Sealed Secrets](https://github.com/bitnami/sealed-secrets) löst das: ein
+Controller im Cluster hält ein asymmetrisches Schlüsselpaar, `kubeseal` verschlüsselt
+ein Secret lokal gegen den öffentlichen Teil, und nur das verschlüsselte
+Ergebnis (`SealedSecret`) wird committet — entschlüsselbar ausschließlich
+durch den Controller im Ziel-Cluster.
+
+> Manifeste liegen unter `apps/core/sealed-secrets/` (Namespace,
+> `HelmChart`-CRD für den Bitnami-Chart `sealed-secrets`, Version `2.20.0`
+> / Controller `v0.40.0`). Die ArgoCD-`Application`
+> (`argocd/core/sealed-secrets.yaml`) wird automatisch vom bestehenden
+> App-of-Apps (`core-apps`) übernommen.
+
+### Schritt 11.1 — `kubeseal`-CLI installieren
+
+**macOS:**
+
+```bash
+brew install kubeseal
+```
+
+**Linux:**
+
+```bash
+KUBESEAL_VERSION='0.40.0'
+curl -OL "https://github.com/bitnami/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
+tar -xvzf "kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz" kubeseal
+sudo install -m 755 kubeseal /usr/local/bin/kubeseal
+rm kubeseal "kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
+```
+
+**Windows (WSL2):** wie Linux oben, im WSL2-Ubuntu-Terminal.
+
+> Die `kubeseal`-Version sollte zur Controller-Version (`v0.40.0`) passen,
+> siehe [Releases](https://github.com/bitnami/sealed-secrets/releases).
+
+### Schritt 11.2 — Sync prüfen
+
+```bash
+KUBECONFIG=./kubeconfig kubectl get application sealed-secrets -n argocd
+KUBECONFIG=./kubeconfig kubectl get pods -n sealed-secrets
+```
+
+Erwartete Ausgabe: `SYNC STATUS: Synced`, `HEALTH STATUS: Healthy`,
+Pod `1/1 Running`.
+
+### Schritt 11.3 — Schlüssel sichern (kritisch!)
+
+> ⚠ **Der Controller generiert beim ersten Start automatisch ein
+> Schlüsselpaar und legt den privaten Teil als Secret im Cluster ab.**
+> Geht dieses Secret verloren (Cluster-Reset, Datenverlust), sind **alle**
+> bereits committeten `SealedSecret`-Objekte dauerhaft unentschlüsselbar
+> und müssen neu versiegelt werden. Dieses Backup **niemals** ins Git-Repo
+> committen — es ist der Klartext-Generalschlüssel für alle Secrets.
+
+```bash
+KUBECONFIG=./kubeconfig kubectl get secret -n sealed-secrets \
+  -l sealedsecrets.bitnami.com/sealed-secrets-key=active \
+  -o yaml > sealed-secrets-key-backup.yaml
+```
+
+Backup außerhalb des Repos sicher ablegen (z. B. Passwort-Manager des
+Teams), danach die lokale Datei löschen.
+
+### Schritt 11.4 — Erstes Secret versiegeln (Beispiel)
+
+```bash
+KUBECONFIG=./kubeconfig kubectl create secret generic beispiel-secret \
+  --from-literal=KEY='<wert>' \
+  --namespace <ziel-namespace> \
+  --dry-run=client -o yaml > beispiel-secret.yaml
+
+kubeseal --format=yaml \
+  --controller-name=sealed-secrets \
+  --controller-namespace=sealed-secrets \
+  --cert=<optional: gecachtes public-cert.pem> \
+  < beispiel-secret.yaml > beispiel-sealedsecret.yaml
+
+rm beispiel-secret.yaml   # Klartext nie committen, nur das Sealed-Ergebnis
+```
+
+`beispiel-sealedsecret.yaml` kann normal committet und per Kustomize in ein
+`apps/services/<name>/`-Verzeichnis aufgenommen werden — der Controller
+entschlüsselt es im Cluster automatisch zu einem regulären `Secret` mit
+demselben Namen und Namespace.
+
+> Öffentliches Zertifikat offline cachen (z. B. für CI, ohne Cluster-Zugriff):
+> `kubeseal --controller-name=sealed-secrets --controller-namespace=sealed-secrets --fetch-cert > public-cert.pem`
+> — dieses Zertifikat ist öffentlich und darf committet werden.
+
+### Noch offen: bestehende Secrets migrieren
+
+`litellm-secret` und `minio-secret` wurden vor Sealed Secrets manuell
+angelegt und liegen nur im Cluster vor — ihre Klartextwerte sind nirgends
+gespeichert und daher von hier aus nicht automatisiert migrierbar. Wer
+Zugriff auf den laufenden Cluster hat, kann sie nachträglich versiegeln:
+
+```bash
+KUBECONFIG=./kubeconfig kubectl get secret litellm-secret -n litellm -o yaml \
+  | kubeseal --format=yaml \
+      --controller-name=sealed-secrets --controller-namespace=sealed-secrets \
+  > apps/services/litellm/sealedsecret.yaml
+```
+
+(`metadata.creationTimestamp`, `resourceVersion` etc. aus dem Export vorher
+entfernen — `kubeseal` übernimmt sonst unnötige Cluster-Metadaten in die
+committete Datei.) Danach die `kustomization.yaml` des jeweiligen Dienstes
+um die neue Datei ergänzen und das ursprüngliche, manuell angelegte Secret
+im Cluster belassen (der Controller aktualisiert es beim Sync ohnehin).
+
+---
+
 ## Bekannte Probleme & Hinweise
 
 | Problem | Ursache | Lösung |
@@ -1151,6 +1289,8 @@ Erwartete Ausgabe: `HTTP 200`. Die Web-Console ist unter
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen |
 | LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
 | MinIO-Pod: `CreateContainerConfigError` | `minio-secret` fehlt im Namespace `minio` | Secret manuell anlegen (Phase 10.1) |
+| `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
+| `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
 ---
 
