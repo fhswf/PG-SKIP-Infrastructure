@@ -3,7 +3,8 @@
 # Ziel: Single-Node k3s Cluster auf Ubuntu 24.04 (gaming, 172.17.204.135)
 #
 # Ausführen via:
-#   docker compose run --rm skip-tools make bootstrap
+#   make bootstrap
+# (ruft intern bootstrap.sh -> ansible-playbook auf; kein Docker nötig)
 
 - name: Provision single-node k3s
   hosts: server

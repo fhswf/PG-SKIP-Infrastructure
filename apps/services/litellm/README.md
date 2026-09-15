@@ -10,9 +10,9 @@ Secret `litellm-secret` im Namespace `litellm`. Dieses Secret ist bewusst
 **nicht** Teil dieser Manifeste und muss vor dem ersten Sync vorhanden sein,
 sonst bleibt der Pod im Zustand `CreateContainerConfigError`.
 
-Solange kein repo-weiter Secrets-Mechanismus feststeht
-(siehe `tasks/task-litellm-integration.md`, Aufgabe „Secrets-Mechanismus
-festlegen“), wird das Secret manuell angelegt:
+Solange kein repo-weiter Secrets-Mechanismus feststeht (Entscheidung:
+vorerst kein Tool wie SOPS/Sealed Secrets/External Secrets Operator, siehe
+Änderungslog im Haupt-README), wird das Secret manuell angelegt:
 
 ```bash
 KUBECONFIG=./kubeconfig kubectl create namespace litellm --dry-run=client -o yaml | \
