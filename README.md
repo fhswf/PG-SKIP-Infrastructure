@@ -1,8 +1,19 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 01.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 05.09.2026
 
 ---
+
+## Änderungen (05.09.2026)
+
+- **MinIO als GitOps-Application:** MinIO (S3-kompatibler Objektspeicher)
+  wurde ebenfalls aus PG-SKIP-Platform übernommen, nach demselben Muster wie
+  LiteLLM: ArgoCD-Application (`argocd/core/minio.yaml`), Manifeste unter
+  `apps/services/minio/` (StatefulSet mit PVC, Service via Kustomize),
+  eigener Namespace `minio`, kein externer Ingress (`ClusterIP`). Details
+  und Betrieb: siehe Phase 10 unten sowie `apps/services/minio/README.md`.
+  Secret `minio-secret` wird wie bei LiteLLM manuell angelegt, nicht
+  committet.
 
 ## Änderungen (01.09.2026)
 
@@ -115,6 +126,11 @@ Phase 9:  LiteLLM deployen
           → AI-Gateway via ArgoCD (Kustomize, apps/services/litellm)
           → litellm-secret manuell anlegen (LITELLM_MASTER_KEY)
           ✓ Health-Endpoint und Chat-Completion gegen Placeholder-Modell
+     ↓
+Phase 10: MinIO deployen
+          → S3-Objektspeicher via ArgoCD (Kustomize, apps/services/minio)
+          → minio-secret manuell anlegen (MINIO_ROOT_USER/MINIO_ROOT_PASSWORD)
+          ✓ Health-Endpoint und Web-Console erreichbar
 ```
 
 ---
@@ -1445,6 +1461,63 @@ liefert die feste Placeholder-Antwort aus `config.yaml` zurück.
 
 ---
 
+## Phase 10 — MinIO deployen
+
+MinIO ist ein S3-kompatibler Objektspeicher, übernommen aus PG-SKIP-Platform
+für Datensätze, Modell-Artefakte und Backups aus Jupyter-/ML-Workloads. Läuft
+rein intern (`ClusterIP`, kein Ingress).
+
+> Manifeste liegen unter `apps/services/minio/` (Kustomize: StatefulSet mit
+> `volumeClaimTemplate`, Service). Die ArgoCD-`Application`
+> (`argocd/core/minio.yaml`) wird automatisch vom bestehenden App-of-Apps
+> (`core-apps`) übernommen — kein separater `make`-Schritt nötig, sobald die
+> Datei auf `main` liegt.
+
+### Schritt 10.1 — `minio-secret` anlegen
+
+> Muss **vor** dem ersten Sync existieren, sonst bleibt der Pod in
+> `CreateContainerConfigError` hängen. Es gibt (noch) keinen repo-weiten
+> Secrets-Mechanismus (SOPS/Sealed Secrets/External Secrets Operator) — das
+> Secret wird manuell angelegt und **nie** committet.
+
+```bash
+KUBECONFIG=./kubeconfig kubectl create namespace minio --dry-run=client -o yaml | \
+  KUBECONFIG=./kubeconfig kubectl apply -f -
+
+KUBECONFIG=./kubeconfig kubectl create secret generic minio-secret \
+  --from-literal=MINIO_ROOT_USER='<eigener-wert>' \
+  --from-literal=MINIO_ROOT_PASSWORD='<eigener-wert>' \
+  -n minio
+```
+
+### Schritt 10.2 — Sync prüfen
+
+```bash
+KUBECONFIG=./kubeconfig kubectl get application minio -n argocd
+KUBECONFIG=./kubeconfig kubectl get pods -n minio
+```
+
+Erwartete Ausgabe: `SYNC STATUS: Synced`, `HEALTH STATUS: Healthy`,
+Pod `1/1 Running`.
+
+### Schritt 10.3 — Health-Check
+
+```bash
+KUBECONFIG=./kubeconfig kubectl port-forward svc/minio -n minio 9000:9000 9001:9001
+```
+
+In einem zweiten Terminal:
+
+```bash
+curl http://localhost:9000/minio/health/live
+```
+
+Erwartete Ausgabe: `HTTP 200`. Die Web-Console ist unter
+`http://localhost:9001` erreichbar (Login mit `MINIO_ROOT_USER`/
+`MINIO_ROOT_PASSWORD`).
+
+---
+
 ## Bekannte Probleme & Hinweise
 
 | Problem | Ursache | Lösung |
@@ -1468,6 +1541,7 @@ liefert die feste Placeholder-Antwort aus `config.yaml` zurück.
 | Harbor Pods bleiben in `Pending` | PVCs nicht gebunden | `kubectl get pvc -n harbor` prüfen |
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen |
 | LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
+| MinIO-Pod: `CreateContainerConfigError` | `minio-secret` fehlt im Namespace `minio` | Secret manuell anlegen (Phase 10.1) |
 
 ---
 
