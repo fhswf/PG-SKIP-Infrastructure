@@ -13,6 +13,11 @@
   vars:
     k3s_version: "v1.35.4+k3s1"
     k3s_server_ip: "{{ ansible_host }}"
+    # Alle durch dieses Playbook verwalteten Installationsparameter.
+    k3s_install_exec: >-
+      server --write-kubeconfig-mode 0644
+      --tls-san {{ k3s_server_ip | quote }}
+      --disable servicelb --disable traefik
 
   tasks:
 
@@ -83,29 +88,8 @@
     # 2. k3s installieren
     # -------------------------------------------------------
 
-    - name: k3s installieren
-      shell: |
-        curl -sfL https://get.k3s.io | \
-        INSTALL_K3S_VERSION="{{ k3s_version }}" \
-        sh -s - server \
-        --write-kubeconfig-mode 0644 \
-        --tls-san {{ k3s_server_ip }} \
-        --disable servicelb \
-        --disable traefik
-      args:
-        creates: /usr/local/bin/k3s
-
-    - name: k3s Service starten und aktivieren
-      systemd:
-        name: k3s
-        enabled: true
-        state: started
-
-    - name: Warten bis k3s API erreichbar ist
-      wait_for:
-        port: 6443
-        host: "127.0.0.1"
-        timeout: 60
+    - name: k3s installieren oder aktualisieren
+      import_tasks: tasks/install-k3s.yml
 
     # -------------------------------------------------------
     # 3. kubeconfig verfügbar machen
