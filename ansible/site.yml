@@ -129,11 +129,5 @@
     # 4. Cluster-Status prüfen
     # -------------------------------------------------------
 
-    - name: Node-Status prüfen
-      command: k3s kubectl get nodes
-      register: node_status
-      changed_when: false
-
-    - name: Node-Status ausgeben
-      debug:
-        msg: "{{ node_status.stdout_lines }}"
+    - name: Betriebsbereitschaft des Knotens prüfen
+      import_tasks: tasks/check-readiness.yml

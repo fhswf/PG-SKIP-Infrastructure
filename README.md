@@ -119,6 +119,34 @@ Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
 
 ---
 
+## Abschlussprüfung des Bootstraps
+
+Nach der Installation und dem Abruf der kubeconfig wartet Ansible zunächst auf
+die Registrierung eines Knotens (bis zu zehn Wiederholungen mit drei Sekunden
+Abstand) und anschließend maximal 300 Sekunden auf `Ready` für alle registrierten
+Knoten. Die Prüfung steht in `ansible/tasks/check-readiness.yml` und ist für
+unseren Einzelserver-Aufbau gedacht. Ein erfolgreicher Aufruf von `get nodes`
+allein genügt nicht mehr als Abschlussprüfung.
+
+Bei einem Fehler werden der verfügbare Knotenstatus und Diagnosebefehle ausgegeben;
+das Playbook schlägt fehl. Damit gibt `bootstrap.sh` dank `set -e` keine
+Erfolgsmeldung aus. Im Ansible-Check-Modus wird die Laufzeitprüfung übersprungen.
+`make bootstrap` mit `SKIP_ENV=development` überspringt Ansible weiterhin.
+
+`Ready` bestätigt die Betriebsbereitschaft des Knotens, nicht die Funktionsfähigkeit
+aller Anwendungen. ArgoCD, Harbor und weitere Dienste benötigen eigene Prüfungen.
+
+Offline-Tests der Abschlussprüfung (Ansible auf dem lokalen Rechner erforderlich):
+
+```bash
+python3 -m unittest discover -s tests -p 'test_readiness.py' -v
+```
+
+Die Tests führen nur die Prüfaufgaben gegen einen simulierten k3s-Befehl aus.
+Sie installieren nichts und verbinden sich mit keinem Cluster.
+
+---
+
 ## Voraussetzung
 
 ✓ EduVPN aktiv — der Server `gaming` (172.17.204.135) ist nur über EduVPN erreichbar.
