@@ -73,6 +73,25 @@
           - nfs-common
         state: present
 
+    - name: Neustartbedarf nach Paketinstallation prüfen
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: reboot_required
+
+    - name: Neustartmeldung bestimmen
+      ansible.builtin.set_fact:
+        reboot_notice: >-
+          {{ 'Neustart erforderlich. Automatischer Neustart ist deaktiviert. Bitte einen Wartungszeitpunkt einplanen.'
+             if reboot_required.stat.exists
+             else 'Kein Neustart erforderlich.' }}
+
+    - name: Neustartbedarf ausgeben
+      ansible.builtin.debug:
+        msg: "{{ reboot_notice }}"
+
     - name: iSCSI Dienst aktivieren (für Longhorn)
       systemd:
         name: iscsid
@@ -137,3 +156,8 @@
     - name: Node-Status ausgeben
       debug:
         msg: "{{ node_status.stdout_lines }}"
+
+
+    - name: Abschlusshinweis zum Neustartbedarf
+      ansible.builtin.debug:
+        msg: "{{ reboot_notice }}"
