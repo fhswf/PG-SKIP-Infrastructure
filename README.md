@@ -147,6 +147,61 @@ Sie installieren nichts und verbinden sich mit keinem Cluster.
 
 ---
 
+## Erneute Ausführung: k3s-Version und Parameter aktualisieren
+
+`make bootstrap` berücksichtigt bei `SKIP_ENV=test` oder `productive` jetzt
+auch bestehende k3s-Installationen. `development` überspringt Ansible weiterhin.
+Die gewünschte Version (`k3s_version`) und die vollständigen Startparameter
+(`k3s_install_exec`, einschließlich `k3s_server_ip`) stehen in `ansible/site.yml`.
+Die Umsetzung liegt in `ansible/tasks/install-k3s.yml`.
+
+- Fehlendes k3s: installieren.
+- Abweichende installierte Version oder geänderte Parameter: offiziellen
+  Installer erneut mit der Zielversion und allen verwalteten Parametern ausführen.
+- Gleiche Version und unveränderte, bereits erfolgreich angewendete Parameter:
+  Installer überspringen (kein dadurch ausgelöster Neustart).
+- Bisherige Installation ohne Zustandsdatei: einmal erneut anwenden, auch bei
+  gleicher Version. Dabei kann der Dienst neu starten.
+- Fehler: Erfolg erst nach erreichbarem API-Port und bestätigter Zielversion
+  in `/var/lib/skip/k3s-install.sha256` vermerken; andernfalls beim nächsten Lauf
+  erneut versuchen.
+
+Vor Versionswechseln Clusterdaten und Token sichern und Release-Hinweise prüfen.
+Downgrades, Major-Wechsel und das Überspringen von Kubernetes-Minor-Versionen
+werden abgewiesen. Der Installer kann k3s neu starten; beim Einzelserver ist
+eine Unterbrechung der API einzuplanen. Es gibt kein automatisches Rollback.
+Die Ansible-Systemvorbereitung (einschließlich Ubuntu-Paketupdates) läuft bei
+einem vollständigen Bootstrap weiterhin mit.
+
+Nach Installation und Versionsprüfung folgt die oben beschriebene
+Ready-Prüfung. Erst wenn sie erfolgreich ist, ist der gesamte Bootstrap
+abgeschlossen. Die Installations-Zustandsdatei wird bereits vorher gespeichert.
+Scheitert nur die Ready-Prüfung, wird sie beim nächsten Bootstrap erneut
+ausgeführt; bei unveränderter Version und Konfiguration wird der Installer
+dabei übersprungen.
+
+Die Zustandsdatei erfasst die von Ansible erfolgreich angewendeten Parameter;
+sie erkennt keine nachträglichen manuellen Änderungen an systemd oder externen
+k3s-Konfigurationsdateien. Solche Anpassungen vor dem Lauf abgleichen und die
+verwalteten Startparameter vollständig in `k3s_install_exec` pflegen. Zum
+bewussten erneuten Anwenden gleicher Parameter kann ein Administrator die
+Zustandsdatei entfernen. Die bisherige Traefik-/ServiceLB-Deaktivierung bleibt
+unverändert.
+
+Offline-Prüfung (auf dem Verwaltungsrechner mit Ansible):
+
+```bash
+ansible-playbook -i ansible/inventory.ini ansible/site.yml --syntax-check
+/usr/bin/python3 -m unittest discover -s tests -v
+```
+
+Die Tests prüfen die Installationsentscheidung und Versionsgrenzen, nicht einen
+echten k3s-Upgrade-Lauf. Ein Test auf einer separaten VM bleibt erforderlich.
+
+Referenz: https://docs.k3s.io/upgrades/manual
+
+---
+
 ## Voraussetzung
 
 ✓ EduVPN aktiv — der Server `gaming` (172.17.204.135) ist nur über EduVPN erreichbar.
