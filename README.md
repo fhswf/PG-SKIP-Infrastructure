@@ -1,28 +1,27 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 15.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 22.09.2026
 
 ---
 
-## Neustartbedarf nach Systemupdates
+## Änderungen (22.09.2026)
 
-Der Bootstrap prüft nach den Paketinstallationen auf dem Zielserver, ob
-Ubuntu mit `/var/run/reboot-required` einen erforderlichen Neustart meldet.
-Die Ausgabe erscheint direkt nach der Prüfung und erneut am Ende eines
-erfolgreichen Playbook-Laufs nach bestandener Ready-Prüfung:
-
-- **Kein Neustart erforderlich.**
-- **Neustart erforderlich. Automatischer Neustart ist deaktiviert. Bitte einen Wartungszeitpunkt einplanen.**
-
-Es erfolgt kein automatischer Neustart. Ein erforderlicher Neustart ist
-ein Hinweis und bricht den Bootstrap nicht ab. Für den Single-Node-Cluster
-muss ein manueller Neustart mit dem Team abgestimmt werden, da die Dienste
-dabei vorübergehend ausfallen. Ein laufender k3s-Knoten ersetzt diesen
-gegebenenfalls erforderlichen Betriebssystem-Neustart nicht.
-
-Die Meldung bewertet ausschließlich die Ubuntu-Markerdatei zum Prüfzeitpunkt.
-Im Ansible-Check-Modus werden Paketupdates nicht tatsächlich installiert;
-die Prüfung kann daher nur einen bereits vorhandenen Neustartbedarf anzeigen.
+- **k3s-Version und Parameter aktualisieren (`feature/k3s-update-config`):**
+  Der Bootstrap installiert fehlendes k3s und wendet Änderungen an Version oder
+  Installationsparametern erneut an. Bei unverändertem, erfolgreich gespeichertem
+  Installationsstand wird der Installer übersprungen; fehlgeschlagene
+  Installationsläufe werden beim nächsten Aufruf erneut versucht. Downgrades und
+  das Überspringen von Kubernetes-Minor-Versionen werden verhindert.
+- **Betriebsbereitschaft prüfen (`feature/k3s-readiness-check`):**
+  Ansible wartet auf die Registrierung des Knotens und anschließend bis zu
+  300 Sekunden auf `Ready`. Bei einem Fehler bricht der Bootstrap mit Knotenstatus
+  und Diagnosehinweisen ab. Die Erfolgsmeldung erscheint erst nach bestandener
+  Prüfung; die Funktionsfähigkeit einzelner Anwendungen wird damit nicht geprüft.
+- **Neustartbedarf anzeigen (`feature/reboot-required-notice`):**
+  Nach den Ubuntu-Paketinstallationen wird `/var/run/reboot-required` geprüft.
+  Der Hinweis erscheint direkt danach und erneut am Ende des erfolgreichen
+  Bootstraps. Ein erforderlicher Neustart wird gemeldet, aber nicht automatisch
+  ausgeführt; dafür ist beim Single-Node-Cluster ein Wartungszeitpunkt einzuplanen.
 
 ## Änderungen (15.09.2026)
 
@@ -136,89 +135,6 @@ Seit der letzten Version der Anleitung wurden folgende Punkte überarbeitet:
 - **Harbor:** Die explizite `logs:`-Konfiguration in
   `apps/core/harbor/helmrelease.yaml` wurde entfernt (ungültige Felder für
   den verwendeten Helm-Chart).
-
----
-
-## Abschlussprüfung des Bootstraps
-
-Nach der Installation und dem Abruf der kubeconfig wartet Ansible zunächst auf
-die Registrierung eines Knotens (bis zu zehn Wiederholungen mit drei Sekunden
-Abstand) und anschließend maximal 300 Sekunden auf `Ready` für alle registrierten
-Knoten. Die Prüfung steht in `ansible/tasks/check-readiness.yml` und ist für
-unseren Einzelserver-Aufbau gedacht. Ein erfolgreicher Aufruf von `get nodes`
-allein genügt nicht mehr als Abschlussprüfung.
-
-Bei einem Fehler werden der verfügbare Knotenstatus und Diagnosebefehle ausgegeben;
-das Playbook schlägt fehl. Damit gibt `bootstrap.sh` dank `set -e` keine
-Erfolgsmeldung aus. Im Ansible-Check-Modus wird die Laufzeitprüfung übersprungen.
-`make bootstrap` mit `SKIP_ENV=development` überspringt Ansible weiterhin.
-
-`Ready` bestätigt die Betriebsbereitschaft des Knotens, nicht die Funktionsfähigkeit
-aller Anwendungen. ArgoCD, Harbor und weitere Dienste benötigen eigene Prüfungen.
-
-Offline-Tests der Abschlussprüfung (Ansible auf dem lokalen Rechner erforderlich):
-
-```bash
-python3 -m unittest discover -s tests -p 'test_readiness.py' -v
-```
-
-Die Tests führen nur die Prüfaufgaben gegen einen simulierten k3s-Befehl aus.
-Sie installieren nichts und verbinden sich mit keinem Cluster.
-
----
-
-## Erneute Ausführung: k3s-Version und Parameter aktualisieren
-
-`make bootstrap` berücksichtigt bei `SKIP_ENV=test` oder `productive` jetzt
-auch bestehende k3s-Installationen. `development` überspringt Ansible weiterhin.
-Die gewünschte Version (`k3s_version`) und die vollständigen Startparameter
-(`k3s_install_exec`, einschließlich `k3s_server_ip`) stehen in `ansible/site.yml`.
-Die Umsetzung liegt in `ansible/tasks/install-k3s.yml`.
-
-- Fehlendes k3s: installieren.
-- Abweichende installierte Version oder geänderte Parameter: offiziellen
-  Installer erneut mit der Zielversion und allen verwalteten Parametern ausführen.
-- Gleiche Version und unveränderte, bereits erfolgreich angewendete Parameter:
-  Installer überspringen (kein dadurch ausgelöster Neustart).
-- Bisherige Installation ohne Zustandsdatei: einmal erneut anwenden, auch bei
-  gleicher Version. Dabei kann der Dienst neu starten.
-- Fehler: Erfolg erst nach erreichbarem API-Port und bestätigter Zielversion
-  in `/var/lib/skip/k3s-install.sha256` vermerken; andernfalls beim nächsten Lauf
-  erneut versuchen.
-
-Vor Versionswechseln Clusterdaten und Token sichern und Release-Hinweise prüfen.
-Downgrades, Major-Wechsel und das Überspringen von Kubernetes-Minor-Versionen
-werden abgewiesen. Der Installer kann k3s neu starten; beim Einzelserver ist
-eine Unterbrechung der API einzuplanen. Es gibt kein automatisches Rollback.
-Die Ansible-Systemvorbereitung (einschließlich Ubuntu-Paketupdates) läuft bei
-einem vollständigen Bootstrap weiterhin mit.
-
-Nach Installation und Versionsprüfung folgt die oben beschriebene
-Ready-Prüfung. Erst wenn sie erfolgreich ist, ist der gesamte Bootstrap
-abgeschlossen. Die Installations-Zustandsdatei wird bereits vorher gespeichert.
-Scheitert nur die Ready-Prüfung, wird sie beim nächsten Bootstrap erneut
-ausgeführt; bei unveränderter Version und Konfiguration wird der Installer
-dabei übersprungen.
-
-Die Zustandsdatei erfasst die von Ansible erfolgreich angewendeten Parameter;
-sie erkennt keine nachträglichen manuellen Änderungen an systemd oder externen
-k3s-Konfigurationsdateien. Solche Anpassungen vor dem Lauf abgleichen und die
-verwalteten Startparameter vollständig in `k3s_install_exec` pflegen. Zum
-bewussten erneuten Anwenden gleicher Parameter kann ein Administrator die
-Zustandsdatei entfernen. Die bisherige Traefik-/ServiceLB-Deaktivierung bleibt
-unverändert.
-
-Offline-Prüfung (auf dem Verwaltungsrechner mit Ansible):
-
-```bash
-ansible-playbook -i ansible/inventory.ini ansible/site.yml --syntax-check
-/usr/bin/python3 -m unittest discover -s tests -v
-```
-
-Die Tests prüfen die Installationsentscheidung und Versionsgrenzen, nicht einen
-echten k3s-Upgrade-Lauf. Ein Test auf einer separaten VM bleibt erforderlich.
-
-Referenz: https://docs.k3s.io/upgrades/manual
 
 ---
 
