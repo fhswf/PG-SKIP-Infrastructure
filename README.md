@@ -4,6 +4,26 @@
 
 ---
 
+## Neustartbedarf nach Systemupdates
+
+Der Bootstrap prüft nach den Paketinstallationen auf dem Zielserver, ob
+Ubuntu mit `/var/run/reboot-required` einen erforderlichen Neustart meldet.
+Die Ausgabe erscheint direkt nach der Prüfung und erneut am Ende eines
+erfolgreichen Playbook-Laufs nach bestandener Ready-Prüfung:
+
+- **Kein Neustart erforderlich.**
+- **Neustart erforderlich. Automatischer Neustart ist deaktiviert. Bitte einen Wartungszeitpunkt einplanen.**
+
+Es erfolgt kein automatischer Neustart. Ein erforderlicher Neustart ist
+ein Hinweis und bricht den Bootstrap nicht ab. Für den Single-Node-Cluster
+muss ein manueller Neustart mit dem Team abgestimmt werden, da die Dienste
+dabei vorübergehend ausfallen. Ein laufender k3s-Knoten ersetzt diesen
+gegebenenfalls erforderlichen Betriebssystem-Neustart nicht.
+
+Die Meldung bewertet ausschließlich die Ubuntu-Markerdatei zum Prüfzeitpunkt.
+Im Ansible-Check-Modus werden Paketupdates nicht tatsächlich installiert;
+die Prüfung kann daher nur einen bereits vorhandenen Neustartbedarf anzeigen.
+
 ## Änderungen (15.09.2026)
 
 - **Sealed Secrets eingeführt:** Nach Abwägung von Sealed Secrets, External
