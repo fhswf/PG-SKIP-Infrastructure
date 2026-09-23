@@ -4,6 +4,38 @@
 
 ---
 
+## Änderungen (23.09.2026)
+
+- **Zentrale Konfiguration erweitert (`feature/zentrale-konfig`):** Die
+  Variablen aus der lokal angepassten `skip-settings.conf` eines Kollegen
+  (separates Repo, kein Bestandteil hiervon) wurden nach Abwägung im Team
+  (Council-Protokoll: `council/protokoll-zentrale-konfig.md`) in die
+  zentrale `.env`/`.env.example` überführt, statt eine zweite, parallele
+  Konfigdatei zu pflegen:
+  - **SSH-Zugriff, jetzt mit zwei Wegen:** Der bestehende Alias-Weg
+    (`SKIP_SSH_HOST` aus `~/.ssh/config`, siehe Phase 2.3) bleibt Default.
+    Neu, optional: `SKIP_SSH_USER` + `SKIP_SSH_PRIVATE_KEY_FILE` als
+    expliziter Fallback ohne SSH-Config (z. B. für CI). Ist `SKIP_SSH_USER`
+    gesetzt, baut das Makefile `SKIP_SSH_HOST` automatisch daraus und aus
+    `SKIP_SERVER_IP` — der Alias wird dann ignoriert. Details: Schritt 4.6a
+    unten.
+  - **`SKIP_REPOSITORY_URL` + `make set-remote`:** Neues, bewusst nicht
+    automatisch laufendes Target, das den lokalen Git-Origin-Remote auf
+    diese URL umstellt (z. B. eigener Fork) — mit Bestätigungsabfrage vor
+    dem eigentlichen Umschreiben, da ein automatisch mitlaufendes
+    Remote-Rewriting als Risiko bewertet wurde (siehe Council-Protokoll,
+    Abschnitt „Worf“).
+  - Ausdrücklich **nicht** übernommen wurde ein neuer Default-Wert für
+    `SKIP_SERVER_IP`/`SKIP_SSH_HOST` — der bestehende FH-Server (`gaming`)
+    bleibt Default, da er bereits Teil der dokumentierten Konvention ist.
+    Alle neuen Variablen sind in `.env.example` auskommentiert/leer
+    voreingestellt (siehe unten „`.env` anwenden“), keine Realwerte aus der
+    Kollegen-Konfiguration wurden übernommen.
+  - **Offen:** der ursprüngliche Zweck von `SKIP_REPOSITORY_URL`/dem
+    Remote-Rewriting beim Kollegen ist nicht verifiziert (siehe
+    Council-Protokoll, Abschnitt „Data“) — vor einem Merge nach `main` noch
+    einmal Rücksprache halten.
+
 ## Änderungen (22.09.2026)
 
 - **k3s-Version und Parameter aktualisieren (`feature/k3s-update-config`):**
@@ -517,7 +549,7 @@ Codeblock dupliziert — frühere Duplikate in dieser Anleitung liefen nach
 Weiterentwicklung der Datei auseinander. Die aktuell gültige Fassung liegt
 in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 `test`, `argocd-bootstrap`, `argocd-password`, `argocd-port-forward`,
-`check-env`.
+`check-env`, `set-remote`.
 
 > **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
 > Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
@@ -525,16 +557,53 @@ in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 >
 > **Hinweis:** Zielserver (`SKIP_SSH_HOST`, `SKIP_SERVER_IP`) sind über
 > `.env` konfigurierbar (siehe `.env.example`), Defaults entsprechen dem
-> aktuellen FH-Server.
+> aktuellen FH-Server. Alternativ zum Alias `SKIP_SSH_HOST` können
+> `SKIP_SSH_USER`/`SKIP_SSH_PRIVATE_KEY_FILE` gesetzt werden — Details und
+> Anwendungsbeispiele siehe Schritt 4.6a.
 
 ### Schritt 4.6a — `.env.example` anlegen
 
 Aktuelle Fassung: [`.env.example`](.env.example) im Repo-Root — steuert
-`SKIP_ENV` (`productive`/`development`/`test`) sowie `SKIP_SSH_HOST`/
-`SKIP_SERVER_IP` für den Zielserver (siehe Schritt 4.9a).
+`SKIP_ENV` (`productive`/`development`/`test`) sowie den Zielserver für
+`make kubeconfig` (siehe Schritt 4.9a).
 
 > `.env` selbst ist über `.gitignore` ausgeschlossen (analog
 > `ansible/inventory.ini`) — nur `.env.example` wird committet.
+
+#### `.env` anwenden
+
+1. Vorlage kopieren (siehe auch Schritt 5.0): `cp .env.example .env`
+2. `SKIP_ENV` setzen (`productive` | `development` | `test`).
+3. Zielserver konfigurieren — **einen** der beiden folgenden Wege wählen:
+
+| Variable | Zweck | Wann setzen |
+|---|---|---|
+| `SKIP_SSH_HOST` | SSH-Alias aus `~/.ssh/config` (Phase 2.3) | Standardfall — für den FH-Server bereits als `gaming` vorbelegt |
+| `SKIP_SERVER_IP` | Öffentliche IP, wird in die kubeconfig eingetragen | immer, unabhängig vom gewählten SSH-Weg |
+| `SKIP_SSH_USER` | Ersetzt den Alias: baut `SKIP_SSH_HOST` automatisch als `SKIP_SSH_USER@SKIP_SERVER_IP` | nur, wenn kein `~/.ssh/config`-Alias genutzt werden kann/soll (z. B. CI) |
+| `SKIP_SSH_PRIVATE_KEY_FILE` | Pfad zum privaten SSH-Key, wird `scp` als `-i` mitgegeben | nur zusammen mit `SKIP_SSH_USER`, falls kein passender Key im SSH-Agent/in der Config hinterlegt ist |
+
+   Bleiben `SKIP_SSH_USER`/`SKIP_SSH_PRIVATE_KEY_FILE` in `.env`
+   auskommentiert, ändert sich am bisherigen Alias-Verhalten nichts.
+   `make check-env` gibt den tatsächlich aktiven `SKIP_SSH_HOST`-Wert aus —
+   damit lässt sich prüfen, welcher der beiden Wege gerade greift.
+
+4. Optional, nur bei Bedarf: `SKIP_REPOSITORY_URL` setzen, um den lokalen
+   Git-Origin-Remote testweise umzustellen (z. B. eigener Fork). Wirkt sich
+   **nicht automatisch** aus — dazu explizit `make set-remote` aufrufen,
+   das vor dem eigentlichen Umschreiben eine Bestätigung abfragt. Ohne
+   diesen Aufruf bleibt der Remote unverändert, egal ob die Variable in
+   `.env` gesetzt ist.
+
+Beispiel `.env` für den expliziten SSH-Weg (z. B. CI-Runner ohne
+`~/.ssh/config`):
+
+```bash
+SKIP_ENV=development
+SKIP_SERVER_IP=172.17.204.135
+SKIP_SSH_USER=ubuntu
+SKIP_SSH_PRIVATE_KEY_FILE=~/.ssh/id_ed25519_skip
+```
 
 ### Schritt 4.7 — `ansible/inventory.ini.example` anlegen
 

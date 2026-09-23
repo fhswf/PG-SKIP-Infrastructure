@@ -1,4 +1,4 @@
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env set-remote
 
 # check-env ist aus technischen Gründen das erste Target in der Datei
 # (Variablen/Validierung müssen vor den anderen Targets stehen) und würde
@@ -20,12 +20,29 @@ VALID_ENVS := productive development test
 SKIP_SSH_HOST ?= gaming
 SKIP_SERVER_IP ?= 172.17.204.135
 
+# Alternative zum SSH-Alias oben: explizite Zielangabe ohne ~/.ssh/config,
+# z.B. für CI oder wenn kein Alias eingerichtet werden kann/soll. Wird
+# SKIP_SSH_USER in .env gesetzt, überschreibt das den Alias-Default oben und
+# baut SKIP_SSH_HOST automatisch aus SKIP_SSH_USER@SKIP_SERVER_IP. Beide
+# Variablen leer lassen, um beim Alias zu bleiben. SKIP_SSH_PRIVATE_KEY_FILE
+# ist optional und wird nur an scp durchgereicht, wenn gesetzt.
+SKIP_SSH_USER ?=
+SKIP_SSH_PRIVATE_KEY_FILE ?=
+ifdef SKIP_SSH_USER
+SKIP_SSH_HOST = $(SKIP_SSH_USER)@$(SKIP_SERVER_IP)
+endif
+
+# Repository-URL für `make set-remote` (siehe dort). Leer lassen, wenn der
+# lokale Origin-Remote nicht per Makefile umgeschrieben werden soll.
+SKIP_REPOSITORY_URL ?=
+
 # Prüft, ob SKIP_ENV gesetzt und gültig ist
 check-env:
 ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
 	$(error Ungültiger SKIP_ENV-Wert '$(SKIP_ENV)'. Erlaubt: $(VALID_ENVS). Siehe .env.example)
 endif
 	@echo ">> SKIP_ENV=$(SKIP_ENV)"
+	@echo ">> SKIP_SSH_HOST=$(SKIP_SSH_HOST)"
 
 # k3s auf dem Server installieren (via Ansible)
 # development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
@@ -38,10 +55,21 @@ endif
 
 # kubeconfig vom Server holen und lokal verfügbar machen
 kubeconfig: check-env
-	scp $(SKIP_SSH_HOST):/etc/rancher/k3s/k3s.yaml ./kubeconfig
+	scp $(if $(SKIP_SSH_PRIVATE_KEY_FILE),-i $(SKIP_SSH_PRIVATE_KEY_FILE)) $(SKIP_SSH_HOST):/etc/rancher/k3s/k3s.yaml ./kubeconfig
 	sed -i 's/127.0.0.1/$(SKIP_SERVER_IP)/g' ./kubeconfig
 	@echo "kubeconfig gespeichert. Aktivieren mit:"
 	@echo "  export KUBECONFIG=\$$(pwd)/kubeconfig"
+
+# Lokalen Origin-Remote auf SKIP_REPOSITORY_URL umstellen (z.B. eigener
+# Fork). Bewusst kein Bestandteil von bootstrap/kubeconfig/etc. - läuft nur
+# auf expliziten Aufruf, mit Bestätigung vor dem eigentlichen Umschreiben.
+set-remote:
+ifeq ($(strip $(SKIP_REPOSITORY_URL)),)
+	$(error SKIP_REPOSITORY_URL ist nicht gesetzt. Siehe .env.example)
+endif
+	@echo "Setze Origin von $$(git remote get-url origin) auf $(SKIP_REPOSITORY_URL)"
+	@read -p "Fortfahren? [y/N] " confirm && [ "$$confirm" = "y" ]
+	git remote set-url origin "$(SKIP_REPOSITORY_URL)"
 
 # Cluster-Verbindung prüfen
 test: check-env
