@@ -29,3 +29,6 @@ Thumbs.db
 
 # Claude
 .claude
+
+# Python-Pruefwerkzeuge
+__pycache__/

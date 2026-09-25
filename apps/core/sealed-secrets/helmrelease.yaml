@@ -7,7 +7,7 @@ spec:
   repo: https://bitnami.github.io/sealed-secrets
   chart: sealed-secrets
   targetNamespace: sealed-secrets
-  version: "2.20.0"        # Controller v0.40.0
+  version: "2.20.0"        # Verwaltet ueber versions.yml / make versions-sync
   valuesContent: |-
     # Release-Name entspricht dem Chart-Namen -> Controller/Service heißen
     # schlicht "sealed-secrets" im Namespace "sealed-secrets" (Default der
