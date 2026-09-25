@@ -10,8 +10,11 @@
   hosts: server
   become: true
 
+  vars_files:
+    - "{{ playbook_dir }}/../versions.yaml"
+
   vars:
-    k3s_version: "v1.35.4+k3s1"
+    k3s_version: "{{ k3s.version }}"
     k3s_server_ip: "{{ ansible_host }}"
     # Alle durch dieses Playbook verwalteten Installationsparameter.
     k3s_install_exec: >-

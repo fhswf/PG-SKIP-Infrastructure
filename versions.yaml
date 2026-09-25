@@ -1,0 +1,48 @@
+# Zentrale Versionsdatei der SKIP-Infrastruktur.
+# Grundlage: main und Cluster-Bestandsaufnahme vom 2026-09-25.
+# Ansible und Make lesen k3s/ArgoCD direkt. Fuer Dienst-Manifeste:
+# make versions-sync, danach make versions-check; beide Dateien committen.
+# ArgoCD liest die eingecheckten Manifeste, nicht diese Datei.
+# chart_version: Helm-Chart; app_version: beobachtete Anwendungsversion.
+# Begleitkomponenten sind nicht vollstaendig aufgefuehrt.
+# app_version, version bei Images und observed_digest sind Dokumentation.
+# Wirksam sind chart_version bzw. image. Versionstags sind veraenderlich.
+
+schema_version: 1
+
+k3s:
+  version: "v1.35.4+k3s1"
+
+argocd:
+  version: "v3.5.2"
+
+harbor:
+  manifest: "apps/core/harbor/helmrelease.yaml"
+  chart_version: "1.16.0"
+  app_version: "v2.12.0"
+
+traefik:
+  manifest: "apps/core/traefik/helmrelease.yaml"
+  chart_version: "33.2.1"
+  app_version: "v3.2.2"
+
+sealed_secrets:
+  manifest: "apps/core/sealed-secrets/helmrelease.yaml"
+  chart_version: "2.20.0"
+  app_version: "0.40.0"
+
+litellm:
+  manifest: "apps/services/litellm/deployment.yaml"
+  container: "litellm"
+  version: "v1.90.3"
+  image: "ghcr.io/berriai/litellm:v1.90.3"
+  observed_digest: "sha256:e4b91a2de9367ab0987baaa767b2283390badd5a361357993de1a05f027edc22"
+
+minio:
+  manifest: "apps/services/minio/statefulset.yaml"
+  container: "minio"
+  version: "RELEASE.2025-09-07T16-13-09Z"
+  image: "quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e"
+  # Aus Metadaten des lokal vorhandenen Images (linux/amd64).
+  # Betrieb nicht nachgewiesen: minio-secret fehlt im Namespace minio;
+  # der Pod meldet CreateContainerConfigError.

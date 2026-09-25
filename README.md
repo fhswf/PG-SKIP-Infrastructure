@@ -1,8 +1,31 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 22.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 25.09.2026
 
 ---
+
+## Änderungen (25.09.2026)
+
+- **Zentrale Versionspflege (`feature/versionierung`):** `versions.yaml`
+  legt die Infrastruktur-Versionen an einer Stelle fest. Ansible liest daraus
+  die k3s-Version; Make verwendet für ArgoCD jetzt `v3.5.2` statt `stable`.
+  MinIO ist auf den Digest des vorhandenen Images festgelegt, statt auf `latest`.
+  Dadurch hängen diese Installationen nicht mehr vom jeweils aktuellen Inhalt
+  der beiden veränderlichen Referenzen ab. Die Grundlage ist die
+  Cluster-Bestandsaufnahme vom 25.09.2026; ein Upgrade ist damit nicht beabsichtigt.
+- **Manifeste synchron halten:** `make versions-sync` überträgt Chart-Versionen
+  und Image-Referenzen lokal; `make versions-check` erkennt Abweichungen.
+  Die Prüfung läuft auch vor den Make-Bootstrap-Zielen und in GitHub Actions.
+  ArgoCD liest weiterhin die gemeinsam eingecheckten Manifeste.
+- **Betroffene Dateien:** neu `versions.yaml`, `scripts/versions.py`,
+  `tests/test_versions.py` und `.github/workflows/versions.yml`; angepasst
+  `Makefile`, `ansible/site.yml`, `.gitignore`, die drei
+  `apps/core/{harbor,traefik,sealed-secrets}/helmrelease.yaml`,
+  `apps/services/litellm/deployment.yaml`,
+  `apps/services/minio/statefulset.yaml` und diese README.
+- **Abgrenzung:** MinIO war wegen des fehlenden `minio-secret` nicht gestartet;
+  seine Release-Angabe stammt aus Image-Metadaten. Die Änderung behebt das
+  fehlende Secret nicht. Cluster- und Neuinstallationstests erfolgen separat.
 
 ## Änderungen (22.09.2026)
 
@@ -224,7 +247,7 @@ brew install ansible kubectl helm make git
 
 ```bash
 sudo apt update
-sudo apt install -y ansible make git curl
+sudo apt install -y ansible make git curl python3-yaml
 
 # kubectl
 curl -LO "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl"
@@ -243,7 +266,7 @@ WSL2 mit Ubuntu installieren, dann wie Ubuntu/Debian vorgehen.
 1. wsl --install          (in PowerShell als Admin)
 2. Ubuntu aus Microsoft Store installieren
 3. WSL2-Ubuntu-Terminal öffnen
-4. Dann: sudo apt update && sudo apt install -y ansible make git curl
+4. Dann: sudo apt update && sudo apt install -y ansible make git curl python3-yaml
 5. kubectl und helm wie Ubuntu oben
 ```
 
@@ -517,7 +540,7 @@ Codeblock dupliziert — frühere Duplikate in dieser Anleitung liefen nach
 Weiterentwicklung der Datei auseinander. Die aktuell gültige Fassung liegt
 in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 `test`, `argocd-bootstrap`, `argocd-password`, `argocd-port-forward`,
-`check-env`.
+`check-env`, `versions-sync`, `versions-check`.
 
 > **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
 > Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
@@ -526,6 +549,73 @@ in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 > **Hinweis:** Zielserver (`SKIP_SSH_HOST`, `SKIP_SERVER_IP`) sind über
 > `.env` konfigurierbar (siehe `.env.example`), Defaults entsprechen dem
 > aktuellen FH-Server.
+
+### Zentrale Versionen pflegen
+
+[`versions.yaml`](versions.yaml) ist die Quelle für die direkt verwalteten
+Infrastruktur-Versionen. Benötigt werden lokal Python 3 und PyYAML
+(unter Ubuntu: `sudo apt install python3 python3-yaml`).
+Make verwendet standardmäßig `/usr/bin/python3`; für eine andere lokale
+Python-Umgebung z. B. `make versions-check PYTHON=python3` verwenden.
+
+| Angabe | Wirkung |
+|---|---|
+| `k3s.version` | Ansible lädt sie direkt für die Installation/Versionsprüfung. |
+| `argocd.version` | Make bildet daraus die feste URL des ArgoCD-Installationsmanifests. |
+| `chart_version` und `manifest` | Das Skript setzt `spec.version` im angegebenen HelmChart. |
+| `image`, `manifest` und `container` | Das Skript setzt das Image des benannten Containers im Deployment/StatefulSet. |
+| `app_version`, `version` bei Images, `observed_digest` | Dokumentation; diese Werte steuern keine Installation. |
+
+Nach einer Versionsänderung im lokalen Repository:
+
+```bash
+make versions-sync
+make versions-check
+git diff
+```
+
+Die beiden Make-Ziele greifen nicht auf den Cluster zu. Das Skript ändert nur
+die zugeordneten Versions-/Image-Felder und erhält sonstige Einstellungen und
+Kommentare. Versionsdatei und aktualisierte Manifeste zusammen committen.
+`versions-check` meldet Abweichungen mit einem Fehlercode; es prüft die
+eingetragenen Zuordnungen, nicht die Verfügbarkeit oder Kompatibilität der Releases.
+
+**Neue Dienste:** Zuerst das normale Kubernetes-Manifest und die passende
+ArgoCD-Einbindung anlegen. Dann einen Eintrag mit einer konkreten Version und
+dem Manifest-Pfad in `versions.yaml` ergänzen. Beispiel für einen Container:
+
+```yaml
+mein_dienst:
+  manifest: "apps/services/mein-dienst/deployment.yaml"
+  container: "mein-dienst"
+  image: "registry.example.org/team/mein-dienst:v1.2.3"
+```
+
+Für ein HelmChart stattdessen `manifest` und `chart_version: "1.2.3"`
+angeben; `app_version` ist optional zur Dokumentation. Das Skript erkennt diese
+Einträge automatisch, eine neue Zuordnung im Python-Code ist nicht nötig.
+Konkrete Release-Tags oder `@sha256:...` verwenden; `latest` und `stable`
+sind für diese Einträge nicht zulässig. Bei weiteren Containern einen eigenen
+Eintrag mit demselben Manifest-Pfad und dem jeweiligen Container-Namen anlegen.
+Danach ebenfalls synchronisieren, prüfen und alle betroffenen Dateien committen.
+Andere Manifest-Strukturen (z. B. CronJobs oder Init-Container) erfordern eine
+Erweiterung des Skripts.
+
+**Wann wird etwas angewendet?** Lokale Änderungen und ein Serverneustart
+übernehmen keine neuen Vorgaben. k3s wird durch einen erneuten Ansible-Bootstrap
+angewendet, ArgoCD selbst über `make argocd-bootstrap`. Für Dienste synchronisiert
+ArgoCD die eingecheckten Manifeste aus seinem überwachten Branch (`main`),
+bei aktivierter Auto-Synchronisierung automatisch. Auch ein Wechsel vom Image-Tag
+auf einen Digest kann Pods neu erstellen. Ein separater lokaler Branch verändert
+den bestehenden Cluster nicht.
+
+**Grenzen:** Dies ist kein vollständiger, unveränderlicher Snapshot aller
+Abhängigkeiten. Ubuntu-Pakete und das k3s-Installationsskript bleiben veränderlich;
+Chart-/Release-Tags können ebenfalls neu veröffentlicht werden.
+Helm-Charts und das ArgoCD-Release bringen weitere Images mit. Der MinIO-Digest
+stammt vom vorhandenen Linux/amd64-Image; andere Zielarchitekturen sind separat
+zu prüfen. Verfügbarkeit, Sicherheit und Zusammenspiel neuer Versionen müssen
+vor einem Rollout geprüft werden.
 
 ### Schritt 4.6a — `.env.example` anlegen
 

@@ -1,9 +1,6 @@
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env versions-sync versions-check
 
-# check-env ist aus technischen Gründen das erste Target in der Datei
-# (Variablen/Validierung müssen vor den anderen Targets stehen) und würde
-# damit sonst zum impliziten Default-Goal von `make` werden. bootstrap
-# bleibt das eigentliche Default-Goal.
+# Ein einfaches make startet weiterhin den Bootstrap.
 .DEFAULT_GOAL := bootstrap
 
 # .env einbinden (steuert per SKIP_ENV, welche Umgebung installiert wird)
@@ -12,6 +9,14 @@ export
 
 SKIP_ENV ?= development
 VALID_ENVS := productive development test
+PYTHON ?= /usr/bin/python3
+
+# Lokale Versionspflege; keine Verbindung zum Cluster.
+versions-sync:
+	$(PYTHON) scripts/versions.py sync
+
+versions-check:
+	$(PYTHON) scripts/versions.py check
 
 # Zielserver: SSH-Alias (siehe ~/.ssh/config, Phase 2.3) und öffentliche IP.
 # Defaults entsprechen dem aktuellen FH-Server (gaming); für einen anderen
@@ -29,7 +34,7 @@ endif
 
 # k3s auf dem Server installieren (via Ansible)
 # development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
-bootstrap: check-env
+bootstrap: check-env versions-check
 ifeq ($(SKIP_ENV),development)
 	@echo "SKIP_ENV=development: Ansible-Provisioning wird übersprungen (bestehender Server wird verwendet)."
 else
@@ -48,11 +53,11 @@ test: check-env
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
 # ArgoCD + GitOps-Applications installieren
-argocd-bootstrap: check-env
+argocd-bootstrap: check-env versions-check
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
-	  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml \
+	  -f "$$($(PYTHON) scripts/versions.py argocd-url)" \
 	  --server-side
 	@echo "Warte bis ArgoCD bereit ist..."
 	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
