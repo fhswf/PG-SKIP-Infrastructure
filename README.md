@@ -17,7 +17,7 @@
   Die Prüfung läuft auch vor den Make-Bootstrap-Zielen und in GitHub Actions.
   ArgoCD liest weiterhin die gemeinsam eingecheckten Manifeste.
 - **Betroffene Dateien:** neu `versions.yml`, `scripts/versions.py`,
-  `tests/test_versions.py` und `.github/workflows/versions.yml`; angepasst
+  `tests/test_versions.py` und `.github/workflows/versions_workflow.yml`; angepasst
   `Makefile`, `ansible/site.yml`, `.gitignore`, die drei
   `apps/core/{harbor,traefik,sealed-secrets}/helmrelease.yaml`,
   `apps/services/litellm/deployment.yaml`,
