@@ -6,6 +6,13 @@
 
 ## Änderungen (25.09.2026)
 
+- **Getrennter GCP-Testaufbau (`feature/versionierung`):**
+  [Testkonfiguration](environments/gcp-versionstest/README.md) mit eigenen
+  Git-Referenzen und VM-Adressen. `make argocd-install` installiert zuerst nur
+  ArgoCD; danach wird der Git-Lesezugang eingerichtet.
+  `ARGOCD_APPLICATIONS` erlaubt die explizite Auswahl der Test-Applications.
+  Ohne diese Auswahl bleibt `argocd/` der Standard.
+
 - **Zentrale Versionspflege (`feature/versionierung`):** `versions.yaml`
   legt die Infrastruktur-Versionen an einer Stelle fest. Ansible liest daraus
   die k3s-Version; Make verwendet für ArgoCD jetzt `v3.5.2` statt `stable`.

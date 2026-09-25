@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../../../apps/core/harbor
+patches:
+- target:
+    kind: ConfigMap
+    name: skip-cluster-host
+  patch: '[{"op": "replace", "path": "/data/SERVER_HOST", "value": "35-198-176-146"}]'
+- target:
+    kind: IngressRoute
+    name: harbor
+  patch: '[{"op": "replace", "path": "/spec/routes/0/match", "value": "Host(`harbor.35-198-176-146.sslip.io`)
+    && PathPrefix(`/api/`)"}, {"op": "replace", "path": "/spec/routes/1/match", "value":
+    "Host(`harbor.35-198-176-146.sslip.io`) && PathPrefix(`/service/`)"}, {"op": "replace",
+    "path": "/spec/routes/2/match", "value": "Host(`harbor.35-198-176-146.sslip.io`)
+    && PathPrefix(`/v2/`)"}, {"op": "replace", "path": "/spec/routes/3/match", "value":
+    "Host(`harbor.35-198-176-146.sslip.io`) && PathPrefix(`/c/`)"}, {"op": "replace",
+    "path": "/spec/routes/4/match", "value": "Host(`harbor.35-198-176-146.sslip.io`)"}]'
+- target:
+    kind: HelmChart
+    name: harbor
+  patch: '[{"op": "add", "path": "/spec/set", "value": {"externalURL": "https://harbor.35-198-176-146.sslip.io:30443"}}]'

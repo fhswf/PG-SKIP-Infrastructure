@@ -1,4 +1,4 @@
-.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env versions-sync versions-check
+.PHONY: bootstrap kubeconfig test argocd-bootstrap argocd-password argocd-port-forward check-env versions-sync versions-check argocd-install
 
 # Ein einfaches make startet weiterhin den Bootstrap.
 .DEFAULT_GOAL := bootstrap
@@ -10,6 +10,7 @@ export
 SKIP_ENV ?= development
 VALID_ENVS := productive development test
 PYTHON ?= /usr/bin/python3
+ARGOCD_APPLICATIONS ?= argocd
 
 # Lokale Versionspflege; keine Verbindung zum Cluster.
 versions-sync:
@@ -52,8 +53,8 @@ kubeconfig: check-env
 test: check-env
 	KUBECONFIG=./kubeconfig kubectl get nodes
 
-# ArgoCD + GitOps-Applications installieren
-argocd-bootstrap: check-env versions-check
+# ArgoCD installieren; danach kann der Git-Lesezugang eingerichtet werden.
+argocd-install: check-env versions-check
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
@@ -62,7 +63,10 @@ argocd-bootstrap: check-env versions-check
 	@echo "Warte bis ArgoCD bereit ist..."
 	KUBECONFIG=./kubeconfig kubectl wait --for=condition=available \
 	  deployment/argocd-server -n argocd --timeout=300s
-	KUBECONFIG=./kubeconfig kubectl apply -f argocd/
+
+# Standard bleibt argocd/; Testkonfiguration nur explizit auswaehlen.
+argocd-bootstrap: argocd-install
+	KUBECONFIG=./kubeconfig kubectl apply -f "$(ARGOCD_APPLICATIONS)"
 
 	@echo "Warte, bis die ArgoCD-Application synchronisiert ist..."
 	KUBECONFIG=./kubeconfig kubectl wait \
