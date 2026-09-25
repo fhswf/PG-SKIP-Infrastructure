@@ -21,8 +21,9 @@ spec:
     spec:
       containers:
         - name: minio
-          # Image verwaltet ueber versions.yaml / make versions-sync
-          image: "quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e"
+          # Vorerst nicht zentral versioniert; bisherige Image-Angabe beibehalten.
+          # Registry-Verfuegbarkeit offen, siehe versions.yml.
+          image: quay.io/minio/minio:latest
           imagePullPolicy: IfNotPresent
 
           args:

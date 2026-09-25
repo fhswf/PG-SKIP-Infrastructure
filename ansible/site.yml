@@ -11,7 +11,7 @@
   become: true
 
   vars_files:
-    - "{{ playbook_dir }}/../versions.yaml"
+    - "{{ playbook_dir }}/../versions.yml"
 
   vars:
     k3s_version: "{{ k3s.version }}"

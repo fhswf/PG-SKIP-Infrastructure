@@ -6,33 +6,39 @@
 
 ## Änderungen (25.09.2026)
 
-- **Getrennter GCP-Testaufbau (`feature/versionierung`):**
-  [Testkonfiguration](environments/gcp-versionstest/README.md) mit eigenen
-  Git-Referenzen und VM-Adressen. `make argocd-install` installiert zuerst nur
-  ArgoCD; danach wird der Git-Lesezugang eingerichtet.
-  `ARGOCD_APPLICATIONS` erlaubt die explizite Auswahl der Test-Applications.
-  Ohne diese Auswahl bleibt `argocd/` der Standard.
-
-- **Zentrale Versionspflege (`feature/versionierung`):** `versions.yaml`
+- **Zentrale Versionspflege (`feature/versionierung`):** `versions.yml`
   legt die Infrastruktur-Versionen an einer Stelle fest. Ansible liest daraus
   die k3s-Version; Make verwendet für ArgoCD jetzt `v3.5.2` statt `stable`.
-  MinIO ist auf den Digest des vorhandenen Images festgelegt, statt auf `latest`.
-  Dadurch hängen diese Installationen nicht mehr vom jeweils aktuellen Inhalt
-  der beiden veränderlichen Referenzen ab. Die Grundlage ist die
+  Dadurch hängt die ArgoCD-Installation nicht mehr vom jeweils aktuellen
+  Inhalt der veränderlichen Referenz `stable` ab. Die Grundlage ist die
   Cluster-Bestandsaufnahme vom 25.09.2026; ein Upgrade ist damit nicht beabsichtigt.
 - **Manifeste synchron halten:** `make versions-sync` überträgt Chart-Versionen
   und Image-Referenzen lokal; `make versions-check` erkennt Abweichungen.
   Die Prüfung läuft auch vor den Make-Bootstrap-Zielen und in GitHub Actions.
   ArgoCD liest weiterhin die gemeinsam eingecheckten Manifeste.
-- **Betroffene Dateien:** neu `versions.yaml`, `scripts/versions.py`,
+- **Betroffene Dateien:** neu `versions.yml`, `scripts/versions.py`,
   `tests/test_versions.py` und `.github/workflows/versions.yml`; angepasst
   `Makefile`, `ansible/site.yml`, `.gitignore`, die drei
   `apps/core/{harbor,traefik,sealed-secrets}/helmrelease.yaml`,
   `apps/services/litellm/deployment.yaml`,
   `apps/services/minio/statefulset.yaml` und diese README.
-- **Abgrenzung:** MinIO war wegen des fehlenden `minio-secret` nicht gestartet;
-  seine Release-Angabe stammt aus Image-Metadaten. Die Änderung behebt das
-  fehlende Secret nicht. Cluster- und Neuinstallationstests erfolgen separat.
+- **GCP-Test (25.09.2026, `feature/versionierung`):** k3s-Bootstrap,
+  Ready-Prüfung, Zugriff aus WSL und Wiederanlauf nach Neustart erfolgreich.
+  ArgoCD v3.5.2 sowie Harbor, Traefik, Sealed Secrets und LiteLLM waren bereit.
+  MinIO blieb in `ImagePullBackOff`: Quay verweigerte Digest und Release-Tag
+  mit HTTP 401; der Abruf über Docker Hub wurde ebenfalls abgewiesen.
+  MinIO und die dauerhafte Verfügbarkeit seines Images sind damit noch offen.
+  Die temporären GCP-Testmanifeste und die dafür ergänzten Make-Optionen wurden
+  anschließend entfernt; die zentrale Versionsverwaltung bleibt bestehen.
+  Die übrigen Dienstversionen wurden nach der Installation noch nicht vollständig
+  mit der Versionsdatei abgeglichen. ArgoCD war per Port-Forward erreichbar;
+  der externe Zugriff über Port 30443 wurde nicht abschließend bestätigt.
+- **MinIO vorerst ausgenommen:** Der Eintrag in `versions.yml` ist samt
+  Begründung auskommentiert. `versions-sync` und `versions-check` verwalten
+  MinIO damit nicht. Das StatefulSet verwendet wieder die bisherige Referenz
+  `quay.io/minio/minio:latest`; dies behebt das Registry-Zugriffsproblem nicht.
+  Eine verfügbare Image-Quelle muss vor einer erneuten Versionsfestlegung
+  geprüft werden.
 
 ## Änderungen (22.09.2026)
 
@@ -559,7 +565,10 @@ in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 
 ### Zentrale Versionen pflegen
 
-[`versions.yaml`](versions.yaml) ist die Quelle für die direkt verwalteten
+Für neue YAML-Dateien verwenden wir einheitlich die Endung `.yml`.
+Bestehende Dateien mit `.yaml` behalten ihre Namen.
+
+[`versions.yml`](versions.yml) ist die Quelle für die direkt verwalteten
 Infrastruktur-Versionen. Benötigt werden lokal Python 3 und PyYAML
 (unter Ubuntu: `sudo apt install python3 python3-yaml`).
 Make verwendet standardmäßig `/usr/bin/python3`; für eine andere lokale
@@ -589,11 +598,11 @@ eingetragenen Zuordnungen, nicht die Verfügbarkeit oder Kompatibilität der Rel
 
 **Neue Dienste:** Zuerst das normale Kubernetes-Manifest und die passende
 ArgoCD-Einbindung anlegen. Dann einen Eintrag mit einer konkreten Version und
-dem Manifest-Pfad in `versions.yaml` ergänzen. Beispiel für einen Container:
+dem Manifest-Pfad in `versions.yml` ergänzen. Beispiel für einen Container:
 
 ```yaml
 mein_dienst:
-  manifest: "apps/services/mein-dienst/deployment.yaml"
+  manifest: "apps/services/mein-dienst/deployment.yml"
   container: "mein-dienst"
   image: "registry.example.org/team/mein-dienst:v1.2.3"
 ```
@@ -619,9 +628,8 @@ den bestehenden Cluster nicht.
 **Grenzen:** Dies ist kein vollständiger, unveränderlicher Snapshot aller
 Abhängigkeiten. Ubuntu-Pakete und das k3s-Installationsskript bleiben veränderlich;
 Chart-/Release-Tags können ebenfalls neu veröffentlicht werden.
-Helm-Charts und das ArgoCD-Release bringen weitere Images mit. Der MinIO-Digest
-stammt vom vorhandenen Linux/amd64-Image; andere Zielarchitekturen sind separat
-zu prüfen. Verfügbarkeit, Sicherheit und Zusammenspiel neuer Versionen müssen
+Helm-Charts und das ArgoCD-Release bringen weitere Images mit. MinIO ist
+vorerst ausgenommen; sein auskommentierter Eintrag dient nur als Referenz. Verfügbarkeit, Sicherheit und Zusammenspiel neuer Versionen müssen
 vor einem Rollout geprüft werden.
 
 ### Schritt 4.6a — `.env.example` anlegen

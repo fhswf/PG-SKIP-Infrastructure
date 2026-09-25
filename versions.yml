@@ -38,11 +38,12 @@ litellm:
   image: "ghcr.io/berriai/litellm:v1.90.3"
   observed_digest: "sha256:e4b91a2de9367ab0987baaa767b2283390badd5a361357993de1a05f027edc22"
 
-minio:
-  manifest: "apps/services/minio/statefulset.yaml"
-  container: "minio"
-  version: "RELEASE.2025-09-07T16-13-09Z"
-  image: "quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e"
-  # Aus Metadaten des lokal vorhandenen Images (linux/amd64).
-  # Betrieb nicht nachgewiesen: minio-secret fehlt im Namespace minio;
-  # der Pod meldet CreateContainerConfigError.
+# MinIO vorerst von der zentralen Versionsverwaltung ausgenommen (25.09.2026).
+# Im GCP-Test waren Digest und Release-Tag ueber Quay nicht abrufbar (HTTP 401);
+# auch Docker Hub verweigerte den Zugriff. Verfuegbare Image-Quelle noch offen.
+# Historischer Stand zur Referenz; sync/check ignorieren diesen Kommentarblock.
+# minio:
+#   manifest: "apps/services/minio/statefulset.yaml"
+#   container: "minio"
+#   version: "RELEASE.2025-09-07T16-13-09Z"
+#   image: "quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e"

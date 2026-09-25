@@ -7,7 +7,7 @@ spec:
   repo: https://helm.traefik.io/traefik
   chart: traefik
   targetNamespace: traefik
-  version: "33.2.1"        # Verwaltet ueber versions.yaml / make versions-sync
+  version: "33.2.1"        # Verwaltet ueber versions.yml / make versions-sync
   valuesContent: |-
     deployment:
       replicas: 1

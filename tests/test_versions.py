@@ -57,7 +57,7 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(self.manifest.read_text(), self.source)
 
     def test_check_reports_drift_and_sync_resolves_it(self):
-        (self.root / "versions.yaml").write_text(yaml.safe_dump(self.data))
+        (self.root / "versions.yml").write_text(yaml.safe_dump(self.data))
         with patch("sys.argv", ["versions.py", "check"]):
             self.assertEqual(versions.main(), 1)
         with patch("sys.argv", ["versions.py", "sync"]):

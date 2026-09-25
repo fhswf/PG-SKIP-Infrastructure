@@ -7,7 +7,7 @@ spec:
   repo: https://helm.goharbor.io
   chart: harbor
   targetNamespace: harbor
-  version: "1.16.0"        # Verwaltet ueber versions.yaml / make versions-sync
+  version: "1.16.0"        # Verwaltet ueber versions.yml / make versions-sync
   valuesContent: |-
     # --- Externe URL ---
     # Host manuell synchron zu apps/core/cluster-host/kustomization.yaml

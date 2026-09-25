@@ -37,9 +37,9 @@ def pinned_image(value):
 
 
 def load_versions():
-    data = yaml.safe_load((ROOT / "versions.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((ROOT / "versions.yml").read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema_version") != 1:
-        raise ValueError("versions.yaml requires schema_version: 1")
+        raise ValueError("versions.yml requires schema_version: 1")
     for name, pattern in (("k3s", r"v\d+\.\d+\.\d+\+k3s\d+"),
                           ("argocd", r"v\d+\.\d+\.\d+")):
         value = data.get(name, {}).get("version")
