@@ -1,7 +1,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: minio
+  name: silo
   namespace: argocd
 spec:
   project: default
@@ -9,11 +9,11 @@ spec:
   source:
     repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
     targetRevision: main
-    path: apps/services/minio
+    path: apps/services/silo
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: minio
+    namespace: silo
 
   syncPolicy:
     automated:
