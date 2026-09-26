@@ -1,6 +1,6 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 22.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 25.09.2026
 
 ---
 
@@ -35,6 +35,41 @@
     Remote-Rewriting beim Kollegen ist nicht verifiziert (siehe
     Council-Protokoll, Abschnitt „Data“) — vor einem Merge nach `main` noch
     einmal Rücksprache halten.
+## Änderungen (25.09.2026)
+
+- **Zentrale Versionspflege (`feature/versionierung`):** `versions.yml`
+  legt die Infrastruktur-Versionen an einer Stelle fest. Ansible liest daraus
+  die k3s-Version; Make verwendet für ArgoCD jetzt `v3.5.2` statt `stable`.
+  Dadurch hängt die ArgoCD-Installation nicht mehr vom jeweils aktuellen
+  Inhalt der veränderlichen Referenz `stable` ab. Die Grundlage ist die
+  Cluster-Bestandsaufnahme vom 25.09.2026; ein Upgrade ist damit nicht beabsichtigt.
+- **Manifeste synchron halten:** `make versions-sync` überträgt Chart-Versionen
+  und Image-Referenzen lokal; `make versions-check` erkennt Abweichungen.
+  Die Prüfung läuft auch vor den Make-Bootstrap-Zielen und in GitHub Actions.
+  ArgoCD liest weiterhin die gemeinsam eingecheckten Manifeste.
+- **Betroffene Dateien:** neu `versions.yml`, `scripts/versions.py`,
+  `tests/test_versions.py` und `.github/workflows/versions_workflow.yml`; angepasst
+  `Makefile`, `ansible/site.yml`, `.gitignore`, die drei
+  `apps/core/{harbor,traefik,sealed-secrets}/helmrelease.yaml`,
+  `apps/services/litellm/deployment.yaml`,
+  `apps/services/minio/statefulset.yaml` und diese README.
+- **GCP-Test (25.09.2026, `feature/versionierung`):** k3s-Bootstrap,
+  Ready-Prüfung, Zugriff aus WSL und Wiederanlauf nach Neustart erfolgreich.
+  ArgoCD v3.5.2 sowie Harbor, Traefik, Sealed Secrets und LiteLLM waren bereit.
+  MinIO blieb in `ImagePullBackOff`: Quay verweigerte Digest und Release-Tag
+  mit HTTP 401; der Abruf über Docker Hub wurde ebenfalls abgewiesen.
+  MinIO und die dauerhafte Verfügbarkeit seines Images sind damit noch offen.
+  Die temporären GCP-Testmanifeste und die dafür ergänzten Make-Optionen wurden
+  anschließend entfernt; die zentrale Versionsverwaltung bleibt bestehen.
+  Die übrigen Dienstversionen wurden nach der Installation noch nicht vollständig
+  mit der Versionsdatei abgeglichen. ArgoCD war per Port-Forward erreichbar;
+  der externe Zugriff über Port 30443 wurde nicht abschließend bestätigt.
+- **MinIO vorerst ausgenommen:** Der Eintrag in `versions.yml` ist samt
+  Begründung auskommentiert. `versions-sync` und `versions-check` verwalten
+  MinIO damit nicht. Das StatefulSet verwendet wieder die bisherige Referenz
+  `quay.io/minio/minio:latest`; dies behebt das Registry-Zugriffsproblem nicht.
+  Eine verfügbare Image-Quelle muss vor einer erneuten Versionsfestlegung
+  geprüft werden.
 
 ## Änderungen (22.09.2026)
 
@@ -256,7 +291,7 @@ brew install ansible kubectl helm make git
 
 ```bash
 sudo apt update
-sudo apt install -y ansible make git curl
+sudo apt install -y ansible make git curl python3-yaml
 
 # kubectl
 curl -LO "https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl"
@@ -275,7 +310,7 @@ WSL2 mit Ubuntu installieren, dann wie Ubuntu/Debian vorgehen.
 1. wsl --install          (in PowerShell als Admin)
 2. Ubuntu aus Microsoft Store installieren
 3. WSL2-Ubuntu-Terminal öffnen
-4. Dann: sudo apt update && sudo apt install -y ansible make git curl
+4. Dann: sudo apt update && sudo apt install -y ansible make git curl python3-yaml
 5. kubectl und helm wie Ubuntu oben
 ```
 
@@ -549,7 +584,7 @@ Codeblock dupliziert — frühere Duplikate in dieser Anleitung liefen nach
 Weiterentwicklung der Datei auseinander. Die aktuell gültige Fassung liegt
 in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 `test`, `argocd-bootstrap`, `argocd-password`, `argocd-port-forward`,
-`check-env`, `set-remote`.
+`check-env`, `set-remote`, `versions-sync`, `versions-check`.
 
 > **Hinweis:** Die ArgoCD-UI ist nach dem Bootstrap außerdem direkt über
 > Ingress erreichbar (siehe `apps/core/argocd/ingressroute.yaml`), der
@@ -560,6 +595,75 @@ in [`Makefile`](Makefile) im Repo-Root; Targets: `bootstrap`, `kubeconfig`,
 > aktuellen FH-Server. Alternativ zum Alias `SKIP_SSH_HOST` können
 > `SKIP_SSH_USER`/`SKIP_SSH_PRIVATE_KEY_FILE` gesetzt werden — Details und
 > Anwendungsbeispiele siehe Schritt 4.6a.
+
+### Zentrale Versionen pflegen
+
+Für neue YAML-Dateien verwenden wir einheitlich die Endung `.yml`.
+Bestehende Dateien mit `.yaml` behalten ihre Namen.
+
+[`versions.yml`](versions.yml) ist die Quelle für die direkt verwalteten
+Infrastruktur-Versionen. Benötigt werden lokal Python 3 und PyYAML
+(unter Ubuntu: `sudo apt install python3 python3-yaml`).
+Make verwendet standardmäßig `/usr/bin/python3`; für eine andere lokale
+Python-Umgebung z. B. `make versions-check PYTHON=python3` verwenden.
+
+| Angabe | Wirkung |
+|---|---|
+| `k3s.version` | Ansible lädt sie direkt für die Installation/Versionsprüfung. |
+| `argocd.version` | Make bildet daraus die feste URL des ArgoCD-Installationsmanifests. |
+| `chart_version` und `manifest` | Das Skript setzt `spec.version` im angegebenen HelmChart. |
+| `image`, `manifest` und `container` | Das Skript setzt das Image des benannten Containers im Deployment/StatefulSet. |
+| `app_version`, `version` bei Images, `observed_digest` | Dokumentation; diese Werte steuern keine Installation. |
+
+Nach einer Versionsänderung im lokalen Repository:
+
+```bash
+make versions-sync
+make versions-check
+git diff
+```
+
+Die beiden Make-Ziele greifen nicht auf den Cluster zu. Das Skript ändert nur
+die zugeordneten Versions-/Image-Felder und erhält sonstige Einstellungen und
+Kommentare. Versionsdatei und aktualisierte Manifeste zusammen committen.
+`versions-check` meldet Abweichungen mit einem Fehlercode; es prüft die
+eingetragenen Zuordnungen, nicht die Verfügbarkeit oder Kompatibilität der Releases.
+
+**Neue Dienste:** Zuerst das normale Kubernetes-Manifest und die passende
+ArgoCD-Einbindung anlegen. Dann einen Eintrag mit einer konkreten Version und
+dem Manifest-Pfad in `versions.yml` ergänzen. Beispiel für einen Container:
+
+```yaml
+mein_dienst:
+  manifest: "apps/services/mein-dienst/deployment.yml"
+  container: "mein-dienst"
+  image: "registry.example.org/team/mein-dienst:v1.2.3"
+```
+
+Für ein HelmChart stattdessen `manifest` und `chart_version: "1.2.3"`
+angeben; `app_version` ist optional zur Dokumentation. Das Skript erkennt diese
+Einträge automatisch, eine neue Zuordnung im Python-Code ist nicht nötig.
+Konkrete Release-Tags oder `@sha256:...` verwenden; `latest` und `stable`
+sind für diese Einträge nicht zulässig. Bei weiteren Containern einen eigenen
+Eintrag mit demselben Manifest-Pfad und dem jeweiligen Container-Namen anlegen.
+Danach ebenfalls synchronisieren, prüfen und alle betroffenen Dateien committen.
+Andere Manifest-Strukturen (z. B. CronJobs oder Init-Container) erfordern eine
+Erweiterung des Skripts.
+
+**Wann wird etwas angewendet?** Lokale Änderungen und ein Serverneustart
+übernehmen keine neuen Vorgaben. k3s wird durch einen erneuten Ansible-Bootstrap
+angewendet, ArgoCD selbst über `make argocd-bootstrap`. Für Dienste synchronisiert
+ArgoCD die eingecheckten Manifeste aus seinem überwachten Branch (`main`),
+bei aktivierter Auto-Synchronisierung automatisch. Auch ein Wechsel vom Image-Tag
+auf einen Digest kann Pods neu erstellen. Ein separater lokaler Branch verändert
+den bestehenden Cluster nicht.
+
+**Grenzen:** Dies ist kein vollständiger, unveränderlicher Snapshot aller
+Abhängigkeiten. Ubuntu-Pakete und das k3s-Installationsskript bleiben veränderlich;
+Chart-/Release-Tags können ebenfalls neu veröffentlicht werden.
+Helm-Charts und das ArgoCD-Release bringen weitere Images mit. MinIO ist
+vorerst ausgenommen; sein auskommentierter Eintrag dient nur als Referenz. Verfügbarkeit, Sicherheit und Zusammenspiel neuer Versionen müssen
+vor einem Rollout geprüft werden.
 
 ### Schritt 4.6a — `.env.example` anlegen
 

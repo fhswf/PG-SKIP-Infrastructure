@@ -21,6 +21,8 @@ spec:
     spec:
       containers:
         - name: minio
+          # Vorerst nicht zentral versioniert; bisherige Image-Angabe beibehalten.
+          # Registry-Verfuegbarkeit offen, siehe versions.yml.
           image: quay.io/minio/minio:latest
           imagePullPolicy: IfNotPresent
 
