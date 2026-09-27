@@ -4,6 +4,36 @@
 
 ---
 
+## Änderungen (26.09.2026)
+
+- **MinIO durch Silo ersetzt (`feature/minio-to-silo`):** MinIO wird
+  upstream nicht mehr weiterentwickelt (siehe Eintrag 25.09.2026, GCP-Test:
+  `ImagePullBackOff`, Registry-Zugriff auf Quay/Docker Hub verweigert). Als
+  Ersatz kommt [Silo](https://github.com/pgsty/silo) zum Einsatz, ein von
+  PGSTY gepflegter, protokoll- und env-kompatibler Fork von MinIO (gleiche
+  `MINIO_*`-Variablen, gleiche Ports 9000/9001, gleiche
+  Health-Endpoints/Datenformat) — dadurch ein reiner 1:1-Tausch ohne
+  Änderungen an Deployment-Logik.
+- **Umbenannt statt nur Image getauscht:** Da MinIO dauerhaft ersetzt wird,
+  wurden Ordner, Namespace, Ressourcennamen, Secret und ArgoCD-Application
+  konsistent von `minio` auf `silo` umbenannt (`apps/services/minio/` →
+  `apps/services/silo/`, `argocd/core/minio.yaml` → `argocd/core/silo.yaml`,
+  Namespace `minio` → `silo`, Secret `minio-secret` → `silo-secret`, Image
+  `quay.io/minio/minio:latest` → `docker.io/pgsty/silo:latest`).
+- **Keine Datenmigration nötig:** Im Zielcluster lagen noch keine
+  produktiven Daten im `minio`-Namespace, daher genügt ein frischer Start
+  unter dem neuen Namespace/Secret-Namen; der alte `minio`-Namespace kann
+  bei Gelegenheit gelöscht werden.
+- **In `versions.yml` gepinnt:** Silo ist ab sofort zentral versioniert
+  (`RELEASE.2026-09-16T00-00-00Z`, `docker.io/pgsty/silo`, mit
+  `observed_digest`) und wird von `make versions-sync`/`versions-check`
+  verwaltet. Der historische, auskommentierte MinIO-Eintrag bleibt als
+  Referenz stehen.
+- **Betroffene Dateien:** `apps/services/silo/*` (umbenannt von `minio/`),
+  `argocd/core/silo.yaml` (umbenannt von `minio.yaml`),
+  `apps/services/README.md`, `versions.yml`, diese README (Phase 10,
+  Bekannte Probleme, Sealed-Secrets-Abschnitt).
+
 ## Änderungen (23.09.2026)
 
 - **Zentrale Konfiguration erweitert (`feature/zentrale-konfig`):** Die
@@ -264,9 +294,9 @@ Phase 9:  LiteLLM deployen
           → litellm-secret manuell anlegen (LITELLM_MASTER_KEY)
           ✓ Health-Endpoint und Chat-Completion gegen Placeholder-Modell
      ↓
-Phase 10: MinIO deployen
-          → S3-Objektspeicher via ArgoCD (Kustomize, apps/services/minio)
-          → minio-secret manuell anlegen (MINIO_ROOT_USER/MINIO_ROOT_PASSWORD)
+Phase 10: Silo deployen
+          → S3-Objektspeicher via ArgoCD (Kustomize, apps/services/silo)
+          → silo-secret manuell anlegen (MINIO_ROOT_USER/MINIO_ROOT_PASSWORD)
           ✓ Health-Endpoint und Web-Console erreichbar
      ↓
 Phase 11: Sealed Secrets installieren
@@ -661,9 +691,10 @@ den bestehenden Cluster nicht.
 **Grenzen:** Dies ist kein vollständiger, unveränderlicher Snapshot aller
 Abhängigkeiten. Ubuntu-Pakete und das k3s-Installationsskript bleiben veränderlich;
 Chart-/Release-Tags können ebenfalls neu veröffentlicht werden.
-Helm-Charts und das ArgoCD-Release bringen weitere Images mit. MinIO ist
-vorerst ausgenommen; sein auskommentierter Eintrag dient nur als Referenz. Verfügbarkeit, Sicherheit und Zusammenspiel neuer Versionen müssen
-vor einem Rollout geprüft werden.
+Helm-Charts und das ArgoCD-Release bringen weitere Images mit. Der
+auskommentierte MinIO-Eintrag in `versions.yml` (vor dem Wechsel zu Silo)
+dient nur als historische Referenz. Verfügbarkeit, Sicherheit und
+Zusammenspiel neuer Versionen müssen vor einem Rollout geprüft werden.
 
 ### Schritt 4.6a — `.env.example` anlegen
 
@@ -1283,40 +1314,44 @@ liefert die feste Placeholder-Antwort aus `config.yaml` zurück.
 
 ---
 
-## Phase 10 — MinIO deployen
+## Phase 10 — Silo deployen
 
-MinIO ist ein S3-kompatibler Objektspeicher, übernommen aus PG-SKIP-Platform
-für Datensätze, Modell-Artefakte und Backups aus Jupyter-/ML-Workloads. Läuft
-rein intern (`ClusterIP`, kein Ingress).
+Silo ist ein von PGSTY gepflegter, protokoll-/env-kompatibler Fork von MinIO
+(S3-kompatibler Objektspeicher) für Datensätze, Modell-Artefakte und Backups
+aus Jupyter-/ML-Workloads. Ersetzt seit dem 26.09.2026 das ursprünglich aus
+PG-SKIP-Platform übernommene MinIO 1:1 (siehe Änderungslog oben), da MinIO
+nicht mehr weiterentwickelt wird. Läuft rein intern (`ClusterIP`, kein
+Ingress).
 
-> Manifeste liegen unter `apps/services/minio/` (Kustomize: StatefulSet mit
+> Manifeste liegen unter `apps/services/silo/` (Kustomize: StatefulSet mit
 > `volumeClaimTemplate`, Service). Die ArgoCD-`Application`
-> (`argocd/core/minio.yaml`) wird automatisch vom bestehenden App-of-Apps
+> (`argocd/core/silo.yaml`) wird automatisch vom bestehenden App-of-Apps
 > (`core-apps`) übernommen — kein separater `make`-Schritt nötig, sobald die
 > Datei auf `main` liegt.
 
-### Schritt 10.1 — `minio-secret` anlegen
+### Schritt 10.1 — `silo-secret` anlegen
 
 > Muss **vor** dem ersten Sync existieren, sonst bleibt der Pod in
 > `CreateContainerConfigError` hängen. Es gibt (noch) keinen repo-weiten
 > Secrets-Mechanismus (SOPS/Sealed Secrets/External Secrets Operator) — das
-> Secret wird manuell angelegt und **nie** committet.
+> Secret wird manuell angelegt und **nie** committet. Silo übernimmt die
+> `MINIO_*`-Variablennamen für Kompatibilität.
 
 ```bash
-KUBECONFIG=./kubeconfig kubectl create namespace minio --dry-run=client -o yaml | \
+KUBECONFIG=./kubeconfig kubectl create namespace silo --dry-run=client -o yaml | \
   KUBECONFIG=./kubeconfig kubectl apply -f -
 
-KUBECONFIG=./kubeconfig kubectl create secret generic minio-secret \
+KUBECONFIG=./kubeconfig kubectl create secret generic silo-secret \
   --from-literal=MINIO_ROOT_USER='<eigener-wert>' \
   --from-literal=MINIO_ROOT_PASSWORD='<eigener-wert>' \
-  -n minio
+  -n silo
 ```
 
 ### Schritt 10.2 — Sync prüfen
 
 ```bash
-KUBECONFIG=./kubeconfig kubectl get application minio -n argocd
-KUBECONFIG=./kubeconfig kubectl get pods -n minio
+KUBECONFIG=./kubeconfig kubectl get application silo -n argocd
+KUBECONFIG=./kubeconfig kubectl get pods -n silo
 ```
 
 Erwartete Ausgabe: `SYNC STATUS: Synced`, `HEALTH STATUS: Healthy`,
@@ -1325,7 +1360,7 @@ Pod `1/1 Running`.
 ### Schritt 10.3 — Health-Check
 
 ```bash
-KUBECONFIG=./kubeconfig kubectl port-forward svc/minio -n minio 9000:9000 9001:9001
+KUBECONFIG=./kubeconfig kubectl port-forward svc/silo -n silo 9000:9000 9001:9001
 ```
 
 In einem zweiten Terminal:
@@ -1342,7 +1377,7 @@ Erwartete Ausgabe: `HTTP 200`. Die Web-Console ist unter
 
 ## Phase 11 — Sealed Secrets installieren
 
-Bislang wurden Secrets (`litellm-secret`, `minio-secret`) manuell per
+Bislang wurden Secrets (`litellm-secret`, `silo-secret`) manuell per
 `kubectl create secret` angelegt und nie committet — das funktioniert,
 lässt sich aber nicht in GitOps abbilden (ArgoCD sieht die Secrets nicht,
 ein Cluster-Rebuild erfordert manuelles Nacharbeiten).
@@ -1437,7 +1472,7 @@ demselben Namen und Namespace.
 
 ### Noch offen: bestehende Secrets migrieren
 
-`litellm-secret` und `minio-secret` wurden vor Sealed Secrets manuell
+`litellm-secret` und `silo-secret` wurden vor Sealed Secrets manuell
 angelegt und liegen nur im Cluster vor — ihre Klartextwerte sind nirgends
 gespeichert und daher von hier aus nicht automatisiert migrierbar. Wer
 Zugriff auf den laufenden Cluster hat, kann sie nachträglich versiegeln:
@@ -1480,7 +1515,7 @@ im Cluster belassen (der Controller aktualisiert es beim Sync ohnehin).
 | Harbor Pods bleiben in `Pending` | PVCs nicht gebunden | `kubectl get pvc -n harbor` prüfen |
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen |
 | LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
-| MinIO-Pod: `CreateContainerConfigError` | `minio-secret` fehlt im Namespace `minio` | Secret manuell anlegen (Phase 10.1) |
+| Silo-Pod: `CreateContainerConfigError` | `silo-secret` fehlt im Namespace `silo` | Secret manuell anlegen (Phase 10.1) |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
