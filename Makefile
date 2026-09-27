@@ -8,7 +8,7 @@
 export
 
 SKIP_ENV ?= development
-VALID_ENVS := productive development test
+VALID_ENVS := productive development
 PYTHON ?= /usr/bin/python3
 
 # Lokale Versionspflege; keine Verbindung zum Cluster.
@@ -47,23 +47,30 @@ ifeq ($(filter $(SKIP_ENV),$(VALID_ENVS)),)
 	$(error Ungültiger SKIP_ENV-Wert '$(SKIP_ENV)'. Erlaubt: $(VALID_ENVS). Siehe .env.example)
 endif
 	@echo ">> SKIP_ENV=$(SKIP_ENV)"
+ifeq ($(SKIP_ENV),productive)
 	@echo ">> SKIP_SSH_HOST=$(SKIP_SSH_HOST)"
+endif
 
 # k3s auf dem Server installieren (via Ansible)
-# development: kein eigener Server-Bootstrap nötig, bestehender Server wird genutzt
+# development: eigener lokaler k3d-Cluster und lokale Basisdienste
 bootstrap: check-env versions-check
 ifeq ($(SKIP_ENV),development)
-	@echo "SKIP_ENV=development: Ansible-Provisioning wird übersprungen (bestehender Server wird verwendet)."
+	$(PYTHON) scripts/development.py bootstrap
 else
 	./bootstrap.sh
 endif
 
 # kubeconfig vom Server holen und lokal verfügbar machen
 kubeconfig: check-env
+ifeq ($(SKIP_ENV),development)
+	$(PYTHON) scripts/development.py kubeconfig
+else
 	scp $(if $(SKIP_SSH_PRIVATE_KEY_FILE),-i $(SKIP_SSH_PRIVATE_KEY_FILE)) $(SKIP_SSH_HOST):/etc/rancher/k3s/k3s.yaml ./kubeconfig
 	sed -i 's/127.0.0.1/$(SKIP_SERVER_IP)/g' ./kubeconfig
 	@echo "kubeconfig gespeichert. Aktivieren mit:"
 	@echo "  export KUBECONFIG=\$$(pwd)/kubeconfig"
+
+endif
 
 # Lokalen Origin-Remote auf SKIP_REPOSITORY_URL umstellen (z.B. eigener
 # Fork). Bewusst kein Bestandteil von bootstrap/kubeconfig/etc. - läuft nur
@@ -78,10 +85,14 @@ endif
 
 # Cluster-Verbindung prüfen
 test: check-env
+ifeq ($(SKIP_ENV),development)
+	$(PYTHON) scripts/development.py status
+else
 	KUBECONFIG=./kubeconfig kubectl get nodes
+endif
 
 # ArgoCD + GitOps-Applications installieren
-argocd-bootstrap: check-env versions-check
+argocd-bootstrap: check-productive versions-check
 	KUBECONFIG=./kubeconfig kubectl create namespace argocd --dry-run=client -o yaml | \
 	  KUBECONFIG=./kubeconfig kubectl apply -f -
 	KUBECONFIG=./kubeconfig kubectl apply -n argocd \
@@ -109,12 +120,37 @@ argocd-bootstrap: check-env versions-check
 	@echo "Passwort abrufen: make argocd-password"
 
 # ArgoCD Admin-Passwort anzeigen
-argocd-password:
+argocd-password: check-productive
 	@KUBECONFIG=./kubeconfig kubectl -n argocd get secret argocd-initial-admin-secret \
 	  -o jsonpath="{.data.password}" | base64 -d
 	@echo ""
 
 # ArgoCD Web UI per Port-Forward öffnen (Debug/Fallback)
-argocd-port-forward:
+argocd-port-forward: check-productive
 	@echo "ArgoCD UI: http://localhost:8080  (User: admin)"
 	KUBECONFIG=./kubeconfig kubectl port-forward svc/argocd-server -n argocd 8080:80
+
+# ArgoCD remains part of the productive server setup only.
+.PHONY: check-productive check-development preflight-local render-local start-local stop-local delete-local install-local-services status-local check-offline
+check-productive: check-env
+	@test "$(SKIP_ENV)" = productive || { echo "ArgoCD requires SKIP_ENV=productive; development uses Skaffold in Platform."; exit 1; }
+
+check-development: check-env
+	@test "$(SKIP_ENV)" = development || { echo "Local lifecycle requires SKIP_ENV=development."; exit 1; }
+
+preflight-local: check-development
+	$(PYTHON) scripts/development.py preflight
+render-local: check-development
+	$(PYTHON) scripts/development.py render
+start-local: check-development
+	$(PYTHON) scripts/development.py start
+stop-local: check-development
+	$(PYTHON) scripts/development.py stop
+delete-local: check-development
+	$(PYTHON) scripts/development.py delete
+install-local-services: check-development
+	$(PYTHON) scripts/development.py services
+status-local: check-development
+	$(PYTHON) scripts/development.py status
+check-offline:
+	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'

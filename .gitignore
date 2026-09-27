@@ -32,3 +32,6 @@ Thumbs.db
 
 # Python-Pruefwerkzeuge
 __pycache__/
+
+# Generated local development cluster state and access
+.local/

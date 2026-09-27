@@ -16,3 +16,5 @@ jobs:
         run: make versions-check
       - name: Test synchronization without cluster access
         run: /usr/bin/python3 -m unittest discover -s tests -p 'test_versions.py'
+      - name: Test local environment routing without a cluster
+        run: /usr/bin/python3 -m unittest discover -s tests -p 'test_development.py'

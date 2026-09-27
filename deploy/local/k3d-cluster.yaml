@@ -1,0 +1,24 @@
+# Rendered by scripts/development.py; image and template path come from settings.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: skip-development
+servers: 1
+agents: 1
+kubeAPI:
+  hostIP: "127.0.0.1"
+volumes:
+  - volume: PLATFORM_TEMPLATES:/templates
+    nodeFilters: ["server:*", "agent:*"]
+ports:
+  - port: "127.0.0.1:8080:80"
+    nodeFilters: [loadbalancer]
+  - port: "127.0.0.1:8443:443"
+    nodeFilters: [loadbalancer]
+options:
+  k3d:
+    wait: true
+    timeout: 180s
+  kubeconfig:
+    updateDefaultKubeconfig: false
+    switchCurrentContext: false

@@ -36,6 +36,20 @@ def pinned_image(value):
     return ":" in tag and bool(re.fullmatch(r"v?\d+\.\d+\.\d+[A-Za-z0-9_.-]*|RELEASE\.\d{4}-\d{2}-\d{2}T[0-9TZ-]+", tag.split(":", 1)[1]))
 
 
+
+def development_chart_version(data):
+    development = data.get("development")
+    if not isinstance(development, dict) or set(development) != {"litellm"}:
+        raise ValueError("development must contain the litellm version configuration")
+    entry = development["litellm"]
+    if not isinstance(entry, dict) or set(entry) != {"chart_version"}:
+        raise ValueError("development.litellm requires chart_version")
+    value = entry["chart_version"]
+    if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?", value):
+        raise ValueError("development.litellm.chart_version must be a concrete version")
+    return value
+
+
 def load_versions():
     data = yaml.safe_load((ROOT / "versions.yml").read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema_version") != 1:
@@ -45,14 +59,18 @@ def load_versions():
         value = data.get(name, {}).get("version")
         if not isinstance(value, str) or not re.fullmatch(pattern, value):
             raise ValueError(f"{name}.version must be a concrete release version")
+    if "development" in data:
+        development_chart_version(data)
     return data
 
 
 def planned_changes(data):
+    if "development" in data:
+        development_chart_version(data)
     changes = {}
     managed = set()
     for name, entry in data.items():
-        if name in ("schema_version", "k3s", "argocd"):
+        if name in ("schema_version", "k3s", "argocd", "development"):
             continue
         if not isinstance(entry, dict) or "manifest" not in entry:
             raise ValueError(f"{name}: manifest is required")

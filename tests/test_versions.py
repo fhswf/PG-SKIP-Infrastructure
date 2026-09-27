@@ -66,5 +66,29 @@ class VersionsTests(unittest.TestCase):
             self.assertEqual(versions.main(), 0)
 
 
+    def test_development_version_is_validated_without_manifest_changes(self):
+        self.data["development"] = {"litellm": {"chart_version": "1.101.0"}}
+        changes = versions.planned_changes(self.data)
+        self.assertEqual(set(changes), {self.manifest})
+        self.assertEqual(versions.development_chart_version(self.data), "1.101.0")
+
+    def test_invalid_development_versions_rejected(self):
+        for value in ("latest", "", 123, "1.2", None):
+            with self.subTest(value=value):
+                self.data["development"] = {"litellm": {"chart_version": value}}
+                (self.root / "versions.yml").write_text(yaml.safe_dump(self.data))
+                with self.assertRaisesRegex(ValueError, "concrete version"):
+                    versions.load_versions()
+                with self.assertRaises(ValueError):
+                    versions.planned_changes(self.data)
+
+    def test_malformed_development_configuration_rejected(self):
+        for entry in (None, {}, {"litellm": {}}, {"litellm": {"chart_verison": "1.2.3"}}):
+            with self.subTest(entry=entry):
+                self.data["development"] = entry
+                with self.assertRaises(ValueError):
+                    versions.planned_changes(self.data)
+
+
 if __name__ == "__main__":
     unittest.main()

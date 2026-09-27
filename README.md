@@ -1,4 +1,21 @@
-# FH-Server: Setup-Anleitung
+# SKIP Infrastructure
+
+## Aktuelle Betriebsmodi
+
+- **productive:** bestehender Ansible-Aufbau eines Ubuntu-Zielservers; danach
+  ArgoCD separat mit `make argocd-bootstrap` installieren.
+- **development:** eigener lokaler k3d-Cluster mit Authentik und optional LiteLLM.
+  Anleitung und Übergabe an Team 2: [Lokale Entwicklung](deploy/local/README.md).
+- **test entfällt:** für einen separaten Ubuntu-Testserver `productive` mit dem
+  passenden Inventory verwenden. `make test` bleibt als Statusbefehl erhalten.
+
+Die frühere Bedeutung von development (vorhandenen FH-Server verwenden) ist
+auf diesem Branch ersetzt. Wer den FH-Server verwaltet, setzt in seiner eigenen
+`.env` ausdrücklich `SKIP_ENV=productive`. Historische Änderungsnotizen unten
+beschreiben teilweise den früheren Stand. Bestehende lokale `.env`-Dateien und
+der Gaming-PC werden durch einen Branchwechsel nicht verändert.
+
+## FH-Server: Setup-Anleitung
 
 > Team 1 – AI Infrastructure & Operations | Stand: 25.09.2026
 
@@ -238,9 +255,9 @@ Phase 4:  Repo-Dateien anlegen
           → Makefile, Ansible, ArgoCD, App-Struktur
      ↓
 Phase 5:  Bootstrap ausführen
-          → .env anlegen und SKIP_ENV setzen (productive/development/test)
+          → .env anlegen und SKIP_ENV=productive setzen
           → make bootstrap     (k3s via Ansible installieren,
-                                 bei SKIP_ENV=development übersprungen)
+                                 lokale Entwicklung: separate Anleitung)
           → make kubeconfig    (kubeconfig lokal verfügbar machen)
           → make test          (Cluster-Verbindung prüfen)
           → make argocd-bootstrap  (ArgoCD + GitOps-Applications installieren)
@@ -668,7 +685,7 @@ vor einem Rollout geprüft werden.
 ### Schritt 4.6a — `.env.example` anlegen
 
 Aktuelle Fassung: [`.env.example`](.env.example) im Repo-Root — steuert
-`SKIP_ENV` (`productive`/`development`/`test`) sowie den Zielserver für
+`SKIP_ENV` (`productive`/`development`) sowie den Zielserver für
 `make kubeconfig` (siehe Schritt 4.9a).
 
 > `.env` selbst ist über `.gitignore` ausgeschlossen (analog
@@ -677,7 +694,7 @@ Aktuelle Fassung: [`.env.example`](.env.example) im Repo-Root — steuert
 #### `.env` anwenden
 
 1. Vorlage kopieren (siehe auch Schritt 5.0): `cp .env.example .env`
-2. `SKIP_ENV` setzen (`productive` | `development` | `test`).
+2. Für diesen Serverablauf `SKIP_ENV=productive` setzen. Für Development gilt die [lokale Anleitung](deploy/local/README.md).
 3. Zielserver konfigurieren — **einen** der beiden folgenden Wege wählen:
 
 | Variable | Zweck | Wann setzen |
@@ -703,7 +720,7 @@ Beispiel `.env` für den expliziten SSH-Weg (z. B. CI-Runner ohne
 `~/.ssh/config`):
 
 ```bash
-SKIP_ENV=development
+SKIP_ENV=productive
 SKIP_SERVER_IP=172.17.204.135
 SKIP_SSH_USER=ubuntu
 SKIP_SSH_PRIVATE_KEY_FILE=~/.ssh/id_ed25519_skip
@@ -789,13 +806,11 @@ git push
 
 ```bash
 cp .env.example .env
-# SKIP_ENV nach Bedarf setzen: productive | development | test
+# Für den hier beschriebenen Zielserver: SKIP_ENV=productive setzen
 ```
 
-> Bei `SKIP_ENV=development` wird in Schritt 5.3 kein eigener Server
-> provisioniert — dafür muss `ansible/inventory.ini` trotzdem existieren
-> (die anderen Targets greifen weiterhin darauf zu), Schritt 5.2 kann aber
-> übersprungen werden, wenn kein Ansible-Zugriff nötig ist.
+> Diese Phase beschreibt `productive`. Development benötigt kein Ansible-Inventory
+> und folgt der [lokalen Anleitung](deploy/local/README.md).
 
 ### Schritt 5.1 — `inventory.ini` befüllen
 
@@ -821,9 +836,8 @@ make bootstrap
 > ⚠ Nach diesem Schritt läuft k3s, aber der Cluster ist noch **nicht GitOps-fähig**.
 > Erst nach `make argocd-bootstrap` synchronisiert ArgoCD aus Git.
 >
-> Bei `SKIP_ENV=development` überspringt dieser Schritt das
-> Ansible-Provisioning (Meldung „Ansible-Provisioning wird übersprungen“) —
-> es wird davon ausgegangen, dass der Server bereits läuft.
+> Bei `SKIP_ENV=development` wird stattdessen ein eigener lokaler Cluster
+> mit Basisdiensten aufgebaut; die folgenden Server-/ArgoCD-Schritte gelten dafür nicht.
 
 ### Schritt 5.4 — kubeconfig aktivieren
 
