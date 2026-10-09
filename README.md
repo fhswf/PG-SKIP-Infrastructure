@@ -1,8 +1,24 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 25.09.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 09.10.2026
 
 ---
+
+## Änderungen (09.10.2026)
+
+- **Authentik hinzugefügt (`authentic`):** Identity Provider für SSO/OIDC
+  als neue Core-Komponente, siehe Phase 12 und `apps/core/authentik/README.md`.
+  Chart `authentik` `2026.8.3` (`https://charts.goauthentik.io`) als
+  `HelmChart`-CRD, eigene PostgreSQL als StatefulSet (5Gi `local-path`,
+  Image per Digest gepinnt) statt Bitnami-Subchart, IngressRoute unter
+  `authentik.172-17-204-135.sslip.io`. Zugangsdaten kommen aus den Secrets
+  `authentik-secret` und `authentik-postgres-secret` (nicht im Repo).
+- **In `versions.yml` gepinnt:** Einträge `authentik` (Chart) und
+  `authentik_postgres` (Image `postgres:17.6-alpine` per sha256-Digest).
+- **Betroffene Dateien:** `apps/core/authentik/*` (neu),
+  `argocd/core/authentik.yaml` (neu), `versions.yml`, diese README.
+- **Noch offen:** OIDC-Anbindung von ArgoCD/Harbor; Voraussetzung ist ein
+  für die Clients vertrauenswürdiges Zertifikat (cert-manager fehlt noch).
 
 ## Änderungen (26.09.2026)
 
@@ -303,6 +319,11 @@ Phase 11: Sealed Secrets installieren
           → Controller via ArgoCD (HelmChart CRD, apps/core/sealed-secrets)
           → kubeseal-CLI installieren, Schlüssel-Backup sichern
           ✓ Secrets künftig als SealedSecret committebar statt manuell
+     ↓
+Phase 12: Authentik deployen
+          → Identity Provider via ArgoCD (HelmChart CRD + Postgres, apps/core/authentik)
+          → authentik-secret und authentik-postgres-secret anlegen
+          ✓ Login-Seite erreichbar, Admin `akadmin` kann sich anmelden
 ```
 
 ---
@@ -1492,6 +1513,50 @@ im Cluster belassen (der Controller aktualisiert es beim Sync ohnehin).
 
 ---
 
+## Phase 12 — Authentik deployen
+
+[Authentik](https://goauthentik.io) ist der zentrale Identity Provider
+(SSO/OIDC) für die SKIP-Dienste. Er läuft im Namespace `authentik` mit
+Server, Worker und einer eigenen PostgreSQL und ist unter
+`https://authentik.172-17-204-135.sslip.io:30443` erreichbar (nur EduVPN).
+
+> Manifeste liegen unter `apps/core/authentik/` (Kustomize: Namespace,
+> Postgres-StatefulSet + Service, `HelmChart`-CRD, IngressRoute). Die
+> ArgoCD-`Application` (`argocd/core/authentik.yaml`) wird automatisch vom
+> App-of-Apps (`core-apps`) übernommen, sobald die Datei auf `main` liegt.
+
+### Schritt 12.1 — Secrets anlegen
+
+Beide Secrets müssen **vor dem ersten Sync** existieren, sonst bleiben die
+Pods in `CreateContainerConfigError`. Den Befehlsblock gibt es in
+`apps/core/authentik/README.md`; alternativ als SealedSecret versiegeln
+(Phase 11). Wichtig: `AUTHENTIK_SECRET_KEY` nach der Inbetriebnahme nie
+ändern und sichern.
+
+### Schritt 12.2 — Sync prüfen
+
+```bash
+KUBECONFIG=./kubeconfig kubectl -n argocd get application authentik
+KUBECONFIG=./kubeconfig kubectl -n authentik get pods
+```
+
+Erwartet: `authentik-postgres-0`, `authentik-server-*` und
+`authentik-worker-*` im Zustand `Running`.
+
+### Schritt 12.3 — Erstes Login
+
+`https://authentik.172-17-204-135.sslip.io:30443/if/flow/initial-setup/`
+öffnen bzw. mit Benutzer `akadmin` und dem Bootstrap-Passwort anmelden.
+
+### Folgeschritte (offen)
+
+Pro Dienst einen OAuth2/OIDC-Provider samt Application anlegen: zuerst
+ArgoCD (`oidc.config` in `apps/core/argocd/configmap.yaml`), dann Harbor,
+später LiteLLM/Open WebUI. Voraussetzung ist, dass Issuer-URL und
+Zertifikat für die Clients erreichbar bzw. vertrauenswürdig sind.
+
+---
+
 ## Bekannte Probleme & Hinweise
 
 | Problem | Ursache | Lösung |
@@ -1516,6 +1581,7 @@ im Cluster belassen (der Controller aktualisiert es beim Sync ohnehin).
 | sslip.io nicht auflösbar | Kein Internetzugang | EduVPN prüfen |
 | LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
 | Silo-Pod: `CreateContainerConfigError` | `silo-secret` fehlt im Namespace `silo` | Secret manuell anlegen (Phase 10.1) |
+| Authentik-Pods: `CreateContainerConfigError` | `authentik-secret` bzw. `authentik-postgres-secret` fehlt im Namespace `authentik` | Secrets anlegen (Phase 12.1) |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
