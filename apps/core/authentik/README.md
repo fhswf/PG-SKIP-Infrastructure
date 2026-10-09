@@ -45,5 +45,8 @@ bzw. mit `akadmin` und dem Bootstrap-Passwort.
 Pro Dienst in Authentik einen OAuth2/OIDC-Provider + Application anlegen,
 dann: ArgoCD (`oidc.config` in `apps/core/argocd/configmap.yaml`), Harbor
 (OIDC-Auth), spaeter LiteLLM/Open WebUI. Issuer-URL und Zertifikat muessen
-fuer die Clients erreichbar/vertraut sein (aktuell Traefik-Default-Zertifikat,
-kein cert-manager).
+fuer die Clients erreichbar/vertraut sein. Aktuell liefert Traefik sein
+selbstsigniertes Default-Zertifikat; dem vertrauen die Clients nicht. Ein
+Zertifikat der FH-PKI oder einer eigenen CA laesst sich als Secret in
+Traefik einbinden (`TLSStore`/`tls.secretName`), cert-manager ist dafuer
+nicht noetig.

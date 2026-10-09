@@ -18,7 +18,10 @@
 - **Betroffene Dateien:** `apps/core/authentik/*` (neu),
   `argocd/core/authentik.yaml` (neu), `versions.yml`, diese README.
 - **Noch offen:** OIDC-Anbindung von ArgoCD/Harbor; Voraussetzung ist ein
-  für die Clients vertrauenswürdiges Zertifikat (cert-manager fehlt noch).
+  für die Clients vertrauenswürdiges Zertifikat in Traefik (aktuell
+  selbstsigniertes Default-Zertifikat). Dafür ist kein cert-manager nötig:
+  ein Zertifikat der FH-PKI oder einer eigenen CA lässt sich als Secret in
+  Traefik einbinden (`TLSStore`/`tls.secretName`).
 
 ## Änderungen (26.09.2026)
 
