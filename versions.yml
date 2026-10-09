@@ -31,6 +31,17 @@ sealed_secrets:
   chart_version: "2.20.0"
   app_version: "0.40.0"
 
+authentik:
+  manifest: "apps/core/authentik/helmrelease.yaml"
+  chart_version: "2026.8.3"
+  app_version: "2026.8.3"
+
+authentik_postgres:
+  manifest: "apps/core/authentik/postgres.yaml"
+  container: "postgres"
+  version: "17.6-alpine"
+  image: "docker.io/library/postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
+
 litellm:
   manifest: "apps/services/litellm/deployment.yaml"
   container: "litellm"
