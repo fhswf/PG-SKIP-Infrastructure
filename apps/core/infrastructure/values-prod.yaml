@@ -74,7 +74,7 @@ kro:
 
 # Authentik
 authentik:
-  enabled: false  # Stufe 2
+  enabled: true  # Stufe 2
   fullnameOverride: skip-authentik
 
   blueprints:
