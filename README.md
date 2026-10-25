@@ -6,6 +6,15 @@
 
 ## Änderungen (25.10.2026)
 
+- **Ingress-Adresse in Traefik (`fix/traefik-ingress-address`):** Der Service
+  `traefik` ist `NodePort` ohne `EXTERNAL-IP`, daher blieben normale
+  `Ingress`-Objekte (z. B. `skip-web`) ohne `ADDRESS` und in ArgoCD
+  „Progressing“. Jetzt trägt Traefik die Node-IP `172.17.204.135` fest ein
+  (`additionalArguments` mit `ingressendpoint.ip`, `publishedService`
+  abgeschaltet). Nur Anzeige, das Routing ändert sich nicht. Betroffen:
+  `apps/core/traefik/helmrelease.yaml`, diese README. Beim Sync startet
+  Traefik kurz neu.
+
 - **KRO als Core-Komponente (`feature/platform-prototyp`):** Voraussetzung
   für die Platform- und Applications-Templates (Application-RGD). Der
   Commit `7fe41a5` auf `main` enthielt unter `apps/core/kro/helmrelease.yaml`

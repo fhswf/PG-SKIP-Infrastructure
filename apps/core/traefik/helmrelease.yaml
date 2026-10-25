@@ -21,6 +21,16 @@ spec:
       websecure:
         nodePort: 30443     # HTTPS → https://172.17.204.135:30443
 
+    # Der Service ist NodePort und hat keine EXTERNAL-IP (servicelb ist aus).
+    # Ohne Adresse bleiben normale Ingresses (z. B. skip-web) in ArgoCD
+    # "Progressing". Deshalb die Node-IP fest als Ingress-Adresse eintragen.
+    providers:
+      kubernetesIngress:
+        publishedService:
+          enabled: false
+    additionalArguments:
+      - "--providers.kubernetesingress.ingressendpoint.ip=172.17.204.135"
+
     ingressRoute:
       dashboard:
         enabled: true
