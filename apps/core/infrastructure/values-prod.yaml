@@ -6,11 +6,11 @@ platform:
 # SSO
 sso:
   litellm:
-    enabled: false  # Stufe 2 (Authentik)
+    enabled: true  # Stufe 2 (Authentik)
     clientId: litellm
     clientSecret: "changeme"
   skipPlatform:
-    enabled: false  # Stufe 2 (Authentik)
+    enabled: true  # Stufe 2 (Authentik)
     host: skip
     clientId: skip-platform
     clientSecret: "changeme"
