@@ -69,7 +69,7 @@ qdrant:
 
 
 kro:
-  enabled: false  # RGD folgt nach Stufe 1
+  enabled: true  # RGD folgt nach Stufe 1
 
 
 # Authentik
@@ -152,7 +152,7 @@ authentik:
 
 # LiteLLM
 litellm:
-  enabled: false  # Stufe 3
+  enabled: true  # Stufe 3
   fullnameOverride: skip-litellm
 
   # Bundled postgres wird nicht genutzt, stattdessen die zentrales skip-postgres
