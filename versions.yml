@@ -31,6 +31,11 @@ sealed_secrets:
   chart_version: "2.20.0"
   app_version: "0.40.0"
 
+kro:
+  manifest: "apps/core/kro/helmrelease.yaml"
+  chart_version: "0.4.1"
+  app_version: "0.4.1"
+
 authentik:
   manifest: "apps/core/authentik/helmrelease.yaml"
   chart_version: "2026.8.3"

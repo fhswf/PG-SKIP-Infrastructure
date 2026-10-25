@@ -4,6 +4,21 @@
 
 ---
 
+## Änderungen (25.10.2026)
+
+- **KRO als Core-Komponente (`feature/platform-prototyp`):** Voraussetzung
+  für die Platform- und Applications-Templates (Application-RGD). Der
+  Commit `7fe41a5` auf `main` enthielt unter `apps/core/kro/helmrelease.yaml`
+  versehentlich eine Kopie des Traefik-`HelmChart`; sie ist ersetzt durch
+  das OCI-Chart `oci://ghcr.io/kro-run/kro/kro` in Version `0.4.1`
+  (Namespace `kro`, CRDs aus dem Chart). Neuere Chart-Versionen
+  (`registry.k8s.io`) lehnen die RGD der Platform ab.
+- **Betroffene Dateien:** `apps/core/kro/{helmrelease,namespace}.yaml`,
+  `argocd/core/kro.yaml` (neu, `targetRevision` bis zum Merge auf dem
+  Feature-Branch), `versions.yml` (Eintrag `kro`), diese README.
+- **Noch offen:** `application-rgd.yaml` und Namespace `team-data` aus
+  dem Platform-Repo; im Cluster nicht getestet (kein VPN-Zugriff).
+
 ## Änderungen (09.10.2026)
 
 - **Authentik hinzugefügt (`authentic`):** Identity Provider für SSO/OIDC
