@@ -32,3 +32,6 @@ Thumbs.db
 
 # Python-Pruefwerkzeuge
 __pycache__/
+
+# IDE
+.idea/
