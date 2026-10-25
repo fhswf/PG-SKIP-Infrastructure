@@ -52,7 +52,7 @@ silo:
   persistence:
     size: 10Gi
   ingress:
-    enabled: false    # Web-Console unter silo.<PLATFORM_HOST>
+    enabled: true    # Web-Console unter silo.<PLATFORM_HOST>
     host: silo.localhost
 
 
@@ -64,12 +64,12 @@ qdrant:
   persistence:
     size: 10Gi
   ingress:
-    enabled: false    # Dashboard unter qdrant.<PLATFORM_HOST>/dashboard
+    enabled: true    # Dashboard unter qdrant.<PLATFORM_HOST>/dashboard
     host: qdrant.localhost
 
 
 kro:
-  enabled: false  # RGD folgt nach Stufe 1
+  enabled: true  # RGD folgt nach Stufe 1
 
 
 # Authentik
@@ -137,7 +137,7 @@ authentik:
       enabled: true
       ingressClassName: traefik
       hosts:
-        - auth.172.17.204.135  # auth.<PLATFORM_HOST>, überschreiben mit --set
+        - auth.172-17-204-135.sslip.io  # auth.<PLATFORM_HOST>, überschreiben mit --set
 
   worker:
     replicas: 1
@@ -152,7 +152,7 @@ authentik:
 
 # LiteLLM
 litellm:
-  enabled: false  # Stufe 3
+  enabled: true  # Stufe 3
   fullnameOverride: skip-litellm
 
   # Bundled postgres wird nicht genutzt, stattdessen die zentrales skip-postgres
@@ -190,7 +190,7 @@ litellm:
   envVars:
     LITELLM_SALT_KEY: "sk-change-me"  # überschreiben mit --set; nicht mehr ändern, sobald Modelle gespeichert sind
     STORE_MODEL_IN_DB: "True"
-    PROXY_BASE_URL: "http://litellm.172.17.204.135:8080"  # überschreiben mit --set
+    PROXY_BASE_URL: "http://litellm.172-17-204-135:30080.sslip.io"  # überschreiben mit --set
     AUTO_REDIRECT_UI_LOGIN_TO_SSO: "true"
     ROOT_REDIRECT_URL: /ui
 
@@ -206,7 +206,7 @@ litellm:
     enabled: true
     className: traefik
     hosts:
-      - host: litellm.172.17.204.135  # litellm.<PLATFORM_HOST>, override via --set
+      - host: litellm.172-17-204-135.sslip.io  # litellm.<PLATFORM_HOST>, override via --set
         paths:
           - path: /
             pathType: Prefix
