@@ -18,9 +18,20 @@ spec:
     server: https://kubernetes.default.svc
     namespace: skip-infra
 
+  # Postgres, Silo und Qdrant erzeugen ihre Passwoerter im Chart per
+  # randAlphaNum/lookup. ArgoCD rendert ohne Cluster-Zugriff, lookup ist dort
+  # leer, jeder Sync wuerde neue Passwoerter erzeugen. Die Secrets werden daher
+  # einmal angelegt und danach nicht mehr ueberschrieben.
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      jsonPointers:
+        - /data
+
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true

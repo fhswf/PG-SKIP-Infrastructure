@@ -6,6 +6,20 @@
 
 ## Änderungen (25.10.2026)
 
+- **Platform-Infra-Chart, Stufe 1 (`feat/integrate-infra-chart`):** Das
+  Chart `skip-infra` liegt unter `apps/core/infrastructure/` (Application
+  `skip-infra`, Namespace `skip-infra`). In `values-prod.yaml` sind vorerst
+  nur Postgres, Silo und Qdrant eingeschaltet; Authentik, LiteLLM, die
+  SSO-Templates und die Application-RGD folgen in weiteren Stufen. Die
+  `changeme`-Passwörter sind entfernt, das Chart erzeugt sie selbst. Weil
+  ArgoCD ohne Cluster-Zugriff rendert (`lookup` leer), steht in der
+  Application `ignoreDifferences` auf `Secret/data` mit
+  `RespectIgnoreDifferences=true`: die Secrets werden einmal angelegt und
+  danach nicht überschrieben. Außerdem die Domain-Einrückung
+  (`platform.domain`) und den Dateinamen `infrastructure.yaml` (Leerzeichen am
+  Ende) korrigiert. Die alten Applications `authentik`, `silo` und `litellm`
+  bleiben bis Stufe 3 bestehen.
+
 - **Ingress-Adresse in Traefik (`fix/traefik-ingress-address`):** Der Service
   `traefik` ist `NodePort` ohne `EXTERNAL-IP`, daher blieben normale
   `Ingress`-Objekte (z. B. `skip-web`) ohne `ADDRESS` und in ArgoCD

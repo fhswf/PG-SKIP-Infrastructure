@@ -1,18 +1,16 @@
 
 platform:
-
-  platform:
-    scheme: http
-    domain: 172-17-204-135.sslip.io
+  scheme: http
+  domain: 172-17-204-135.sslip.io
 
 # SSO
 sso:
   litellm:
-    enabled: true
+    enabled: false  # Stufe 2 (Authentik)
     clientId: litellm
     clientSecret: "changeme"
   skipPlatform:
-    enabled: true
+    enabled: false  # Stufe 2 (Authentik)
     host: skip
     clientId: skip-platform
     clientSecret: "changeme"
@@ -34,15 +32,15 @@ postgres:
     authentik:
       database: authentik
       username: authentik
-      password: "changeme"  # generiert und gespeichert in Secret skip-postgres-authentik
+      password: ""  # leer = generiert, Secret skip-postgres-authentik
     litellm:
       database: litellm
       username: litellm
-      password: "changeme"  # generiert und gespeichert in Secret skip-postgres-litellm
+      password: ""  # leer = generiert, Secret skip-postgres-litellm
     skipapi:
       database: skipapi
       username: skipapi
-      password: "changeme"  # generiert und gespeichert in Secret skip-postgres-skipapi
+      password: ""  # leer = generiert, Secret skip-postgres-skipapi
 
 
 # Silo (S3-Objektspeicher fuer skip-api)
@@ -50,7 +48,7 @@ silo:
   enabled: true
   auth:
     rootUser: admin   # überschreiben mit --set (S3_ACCESS_KEY)
-    rootPassword: "changeme"  # überschreiben mit --set (S3_SECRET_KEY); leer = generiert, gespeichert in Secret skip-silo
+    rootPassword: ""  # leer = generiert, gespeichert in Secret skip-silo
   persistence:
     size: 10Gi
   ingress:
@@ -62,7 +60,7 @@ silo:
 qdrant:
   enabled: true
   auth:
-    apiKey: "changeme"  # überschreiben mit --set (QDRANT_API_KEY); leer = generiert, gespeichert in Secret skip-qdrant
+    apiKey: ""  # leer = generiert, gespeichert in Secret skip-qdrant
   persistence:
     size: 10Gi
   ingress:
@@ -71,12 +69,12 @@ qdrant:
 
 
 kro:
-  enabled: true
+  enabled: false  # RGD folgt nach Stufe 1
 
 
 # Authentik
 authentik:
-  enabled: true
+  enabled: false  # Stufe 2
   fullnameOverride: skip-authentik
 
   blueprints:
@@ -154,7 +152,7 @@ authentik:
 
 # LiteLLM
 litellm:
-  enabled: true
+  enabled: false  # Stufe 3
   fullnameOverride: skip-litellm
 
   # Bundled postgres wird nicht genutzt, stattdessen die zentrales skip-postgres
