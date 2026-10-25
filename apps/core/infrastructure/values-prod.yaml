@@ -190,7 +190,7 @@ litellm:
   envVars:
     LITELLM_SALT_KEY: "sk-change-me"  # überschreiben mit --set; nicht mehr ändern, sobald Modelle gespeichert sind
     STORE_MODEL_IN_DB: "True"
-    PROXY_BASE_URL: "http://litellm.172-17-204-135:30080.sslip.io"  # überschreiben mit --set
+    PROXY_BASE_URL: "http://litellm.172-17-204-135.sslip.io:30080"  # überschreiben mit --set
     AUTO_REDIRECT_UI_LOGIN_TO_SSO: "true"
     ROOT_REDIRECT_URL: /ui
 
