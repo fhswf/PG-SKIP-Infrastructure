@@ -176,7 +176,7 @@ litellm:
     jobAnnotations:
       argocd.argoproj.io/hook: Sync
       argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-      argocd.argoproj.io/sync-wave: 1
+      argocd.argoproj.io/sync-wave: "1"
 
   image:
     tag: "1.106.0"
