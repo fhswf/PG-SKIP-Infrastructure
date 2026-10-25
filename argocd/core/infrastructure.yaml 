@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: skip-infra
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
+    targetRevision: main
+    path: apps/core/infrastructure
+    helm:
+      valueFiles:
+        - values-prod.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: skip-infra
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
