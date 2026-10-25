@@ -139,7 +139,7 @@ authentik:
       enabled: true
       ingressClassName: traefik
       hosts:
-        - auth.localhost  # auth.<PLATFORM_HOST>, überschreiben mit --set
+        - auth.127.17.204.135  # auth.<PLATFORM_HOST>, überschreiben mit --set
 
   worker:
     replicas: 1
@@ -192,7 +192,7 @@ litellm:
   envVars:
     LITELLM_SALT_KEY: "sk-change-me"  # überschreiben mit --set; nicht mehr ändern, sobald Modelle gespeichert sind
     STORE_MODEL_IN_DB: "True"
-    PROXY_BASE_URL: "http://litellm.localhost:8080"  # überschreiben mit --set
+    PROXY_BASE_URL: "http://litellm.127.17.204.135:8080"  # überschreiben mit --set
     AUTO_REDIRECT_UI_LOGIN_TO_SSO: "true"
     ROOT_REDIRECT_URL: /ui
 
@@ -208,7 +208,7 @@ litellm:
     enabled: true
     className: traefik
     hosts:
-      - host: litellm.localhost  # litellm.<PLATFORM_HOST>, override via --set
+      - host: litellm.127.17.204.135  # litellm.<PLATFORM_HOST>, override via --set
         paths:
           - path: /
             pathType: Prefix
