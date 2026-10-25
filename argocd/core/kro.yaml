@@ -8,12 +8,12 @@ spec:
 
   source:
     repoURL: git@github.com:fhswf/PG-SKIP-Infrastructure.git
-    targetRevision: feature/platform-prototyp   # vor dem Merge auf main zuruecksetzen
+    targetRevision: main
     path: apps/core/kro
 
   destination:
     server: https://kubernetes.default.svc
-    namespace: kro
+    namespace: traefik
 
   syncPolicy:
     automated:
