@@ -11,6 +11,7 @@ global:
 
   image:
     registry: ghcr.io/fhswf/pg-skip-platform
+    tag: "latest"
     pullPolicy: IfNotPresent
 
 
