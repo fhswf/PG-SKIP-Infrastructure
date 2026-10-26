@@ -47,5 +47,5 @@ skip-web:
 capability-operator:
   enabled: true
   secret:
-    litellmMasterKey: "changeme"  # überschreiben mit --set (LITELLM_MASTER_KEY)
+    litellmMasterKey: "sk-change-me"  # überschreiben mit --set (LITELLM_MASTER_KEY); muss litellm.masterkey (apps/core/infrastructure) entsprechen
     qdrantApiKey: "changeme"      # überschreiben mit --set (QDRANT_API_KEY), wie qdrant.auth.apiKey (deploy/infrastructure)
