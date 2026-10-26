@@ -12,7 +12,7 @@ global:
   image:
     registry: ghcr.io/fhswf/pg-skip-platform
     tag: "latest"
-    pullPolicy: IfNotPresent
+    pullPolicy: Always  # tag latest: sonst bleibt das alte Image im Node-Cache
 
 
   imagePullSecrets: []

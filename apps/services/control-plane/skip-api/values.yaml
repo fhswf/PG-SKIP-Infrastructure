@@ -30,17 +30,17 @@ config:
   S3_REGION: us-east-1
 
 # Quellen des Template-Katalogs (siehe docs/app-templates/sources.md).
-# Default: der templates/-Ordner dieses Repos, der im Image unter /app/templates
-# liegt (versioniert mit der API). Bei doppelten Namen gewinnt die erste Quelle.
+# `ref` fuer produktive Umgebungen auf einen Tag oder Commit-SHA pinnen.
+# Default: der im Image eingebaute Katalog (Stand des Image-Tags).
 templateSources:
   - name: builtin
     type: local
     path: /app/templates
-  # Zusaetzliche Quellen ohne Image-Rebuild; `ref` auf Tag oder Commit-SHA pinnen:
-  # - name: fhswf
+  # Zusaetzliche Quelle aus GitHub:
+  # - name: skip
   #   type: github
-  #   repository: fhswf/skip-templates
-  #   ref: v1.0.0
+  #   repository: fhswf/PG-SKIP-Platform
+  #   ref: v0.1.0
   #   path: templates
 
 templateCache:
