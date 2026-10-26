@@ -6,12 +6,12 @@
 
 ## Änderungen (25.10.2026)
 
-- **Stufen 2 und 3 eingeschaltet (direkt auf `main`, 20:19 bis 20:39 Uhr):**
+- **Authentik, SSO, LiteLLM und RGD eingeschaltet (direkt auf `main`, 20:19 bis 20:39 Uhr):**
   In `apps/core/infrastructure/values-prod.yaml` sind jetzt Authentik,
   SSO (`sso.skipPlatform`, `sso.litellm`), LiteLLM, KRO/Application-RGD
   sowie die Ingresses von Silo und Qdrant eingeschaltet. Das überholt die
-  Aussage im Eintrag „Stufe 1“ weiter unten, Authentik, LiteLLM, SSO und RGD
-  folgten erst später. Alle Pods in `skip-infra` laufen. **Achtung:** Die
+  Aussage im Eintrag „Platform-Infra-Chart“ weiter unten, Authentik,
+  LiteLLM, SSO und RGD folgten erst später. Alle Pods in `skip-infra` laufen. **Achtung:** Die
   Secrets wurden dabei nicht vorher angelegt, sondern vom Chart aus den
   Platzhaltern `changeme` / `sk-change-me` erzeugt (Authentik-`secret_key`,
   OIDC-Secrets, Authentik-API-Token, LiteLLM-Master-Key, im `control-plane`
@@ -32,7 +32,7 @@
   Templates `application-rgd.yaml`, `litellm-sso.yaml`,
   `skip-platform-sso.yaml`) wurde aus `release/v0.1.0` der Platform in
   `apps/core/infrastructure/` kopiert, Application
-  `argocd/core/infrastructure.yaml`. Stufe 1 siehe unten.
+  `argocd/core/infrastructure.yaml`. Erste Inbetriebnahme siehe unten.
 - **Control-plane (PR #21 und #22, `feat/integrate-control-plane`):**
   Apps-Chart `skip-control-plane` unter `apps/services/control-plane/`
   (`skip-api`, `skip-web`, `capability-operator`, CRD `capabilityclaims`),
@@ -46,11 +46,11 @@
   und wurden von ArgoCD sofort angewendet (`selfHeal`). Neue Arbeit weiter nur
   über Feature-Branch und PR.
 
-- **Platform-Infra-Chart, Stufe 1 (`feat/integrate-infra-chart`):** Das
+- **Platform-Infra-Chart, erste Inbetriebnahme (`feat/integrate-infra-chart`):** Das
   Chart `skip-infra` liegt unter `apps/core/infrastructure/` (Application
   `skip-infra`, Namespace `skip-infra`). In `values-prod.yaml` sind vorerst
   nur Postgres, Silo und Qdrant eingeschaltet; Authentik, LiteLLM, die
-  SSO-Templates und die Application-RGD folgen in weiteren Stufen. Die
+  SSO-Templates und die Application-RGD folgten in späteren Schritten (siehe oben). Die
   `changeme`-Passwörter sind entfernt, das Chart erzeugt sie selbst. Weil
   ArgoCD ohne Cluster-Zugriff rendert (`lookup` leer), steht in der
   Application `ignoreDifferences` auf `Secret/data` mit
@@ -58,7 +58,7 @@
   danach nicht überschrieben. Außerdem die Domain-Einrückung
   (`platform.domain`) und den Dateinamen `infrastructure.yaml` (Leerzeichen am
   Ende) korrigiert. Die alten Applications `authentik`, `silo` und `litellm`
-  bleiben bis Stufe 3 bestehen.
+  bleiben bis zur Ablösung durch das Platform-Chart bestehen.
 
 - **Ingress-Adresse in Traefik (`fix/traefik-ingress-address`):** Der Service
   `traefik` ist `NodePort` ohne `EXTERNAL-IP`, daher blieben normale
@@ -1665,8 +1665,8 @@ Zertifikat für die Clients erreichbar bzw. vertrauenswürdig sind.
 | Authentik-Pods: `CreateContainerConfigError` | `authentik-secret` bzw. `authentik-postgres-secret` fehlt im Namespace `authentik` | Secrets anlegen (Phase 12.1) |
 | Secrets in `skip-infra` / `control-plane` enthalten `changeme` bzw. `sk-change-me` | `values-prod.yaml` enthält Platzhalter, das Chart hat die Secrets beim Einschalten so erzeugt | Zufallswerte auf dem Server erzeugen und Secrets ersetzen, Pods neu starten; Authentik-`secret_key` zuerst (danach nicht mehr ändern). Platzhalter nicht committen (Weg: `existingSecret`, später SealedSecrets) |
 | Silo/Qdrant-Ingress nur mit Host-Header erreichbar | `silo.ingress.host` / `qdrant.ingress.host` stehen auf `*.localhost` | Hosts auf `silo.`/`qdrant.172-17-204-135.sslip.io` setzen |
-| `skip-api` kann keine Apps ausrollen | Namespace `team-data` fehlt, Secrets zeigen nicht auf echte Silo-/Qdrant-/LiteLLM-Werte | Namespace anlegen, Secrets umstellen (Stufe 3) |
-| Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications und Namespaces `authentik`, `silo`, `minio` entfernen (Stufe 3) |
+| `skip-api` kann keine Apps ausrollen | Namespace `team-data` fehlt, Secrets zeigen nicht auf echte Silo-/Qdrant-/LiteLLM-Werte | Namespace anlegen, Secrets umstellen |
+| Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications und Namespaces `authentik`, `silo`, `minio` entfernen |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
