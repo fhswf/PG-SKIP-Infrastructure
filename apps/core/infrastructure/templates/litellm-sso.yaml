@@ -1,5 +1,7 @@
 {{- if and .Values.litellm.enabled .Values.authentik.enabled .Values.sso.litellm.enabled }}
-{{- $publicBase := printf "%s://%%s.%s:%v" .Values.platform.scheme .Values.platform.domain .Values.platform.port }}
+{{- $portSuffix := "" -}}
+{{- if .Values.platform.port }}{{ $portSuffix = printf ":%v" .Values.platform.port }}{{ end -}}
+{{- $publicBase := printf "%s://%%s.%s%s" .Values.platform.scheme .Values.platform.domain $portSuffix }}
 {{- $litellmUrl := printf $publicBase "litellm" }}
 {{- $authUrl := printf $publicBase "auth" }}
 {{- $authInternal := "http://skip-authentik-server" }}

@@ -2,6 +2,7 @@
 platform:
   scheme: http
   domain: 172-17-204-135.sslip.io
+  port: "30080"   # oeffentlicher Port; leer = Standardport (80/443)
 
 # SSO
 sso:

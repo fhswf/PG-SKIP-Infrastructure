@@ -13,6 +13,13 @@ spec:
     helm:
       valueFiles:
         - values-prod.yaml
+      parameters:
+        # Oeffentlicher Port der Plattform-URLs. Leer = Standardport (80/443),
+        # sonst z.B. "8080". Bestimmt die redirect_uris des Authentik
+        # OIDC-Providers (muss zu global.platform.port in control-planes.yaml
+        # passen).
+        - name: platform.port
+          value: "30080"
 
   destination:
     server: https://kubernetes.default.svc

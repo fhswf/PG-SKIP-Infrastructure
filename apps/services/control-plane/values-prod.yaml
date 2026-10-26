@@ -4,7 +4,7 @@ global:
   platform:
     scheme: http
     domain: 172-17-204-135.sslip.io
-    # port:
+    port: "30080"   # oeffentlicher Port; leer = Standardport (80/443)
 
   # Namespace des Infrastruktur-Releases (deploy/infrastructure)
   infraNamespace: skip-infra
