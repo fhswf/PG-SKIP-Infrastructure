@@ -43,25 +43,13 @@ data:
           required: true
 
       # Gruppen; Mitglieder von skip-admins (Plattform-Admins) werden in Authentik gepflegt.
-      - model: authentik_core.group
-        identifiers:
-          name: skip-admins
+{{ include "skip.sso.adminGroup" . | indent 6 }}
       - model: authentik_core.group
         identifiers:
           name: team-data
 
       # Gruppen des Benutzers in den Token schreiben (skip-web fordert Scope "groups" an)
-      - model: authentik_providers_oauth2.scopemapping
-        id: skip-groups-scope
-        identifiers:
-          name: "Scope: groups"
-        attrs:
-          scope_name: groups
-          description: Gruppen des Benutzers
-          expression: |
-            return {
-                "groups": [group.name for group in request.user.groups.all()]
-            }
+{{ include "skip.sso.groupsScope" . | indent 6 }}
 
       - model: authentik_providers_oauth2.oauth2provider
         id: skip-platform-provider

@@ -50,3 +50,13 @@ selbstsigniertes Default-Zertifikat; dem vertrauen die Clients nicht. Ein
 Zertifikat der FH-PKI oder einer eigenen CA laesst sich als Secret in
 Traefik einbinden (`TLSStore`/`tls.secretName`), cert-manager ist dafuer
 nicht noetig.
+
+## LiteLLM-Rollen
+
+Mitglieder der Authentik-Gruppe `skip-admins` werden in LiteLLM `proxy_admin`
+und duerfen damit Provider/Modelle in der UI anlegen. Alle anderen SSO-Benutzer
+sind `internal_user_viewer`. Die Zuordnung steht in der ConfigMap
+`skip-litellm-sso` (`GENERIC_ROLE_MAPPINGS_*`,
+`apps/core/infrastructure/templates/litellm-sso.yaml`) und wird bei jedem
+Login neu gesetzt. Nach einer Gruppenaenderung also ab- und wieder anmelden.
+In der LiteLLM-UI manuell vergebene Rollen werden dabei ueberschrieben.

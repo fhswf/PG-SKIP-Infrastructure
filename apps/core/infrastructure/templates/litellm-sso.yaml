@@ -23,7 +23,12 @@ data:
   GENERIC_AUTHORIZATION_ENDPOINT: {{ printf "%s/application/o/authorize/" $authUrl | quote }}
   GENERIC_TOKEN_ENDPOINT: {{ printf "%s/application/o/token/" $authInternal | quote }}
   GENERIC_USERINFO_ENDPOINT: {{ printf "%s/application/o/userinfo/" $authInternal | quote }}
-  GENERIC_SCOPE: "openid profile email"
+  GENERIC_SCOPE: "openid profile email groups"
+  # Rollen aus Authentik-Gruppen; wird bei jedem Login neu gesetzt.
+  # Nur proxy_admin darf Modelle/Provider in der UI anlegen.
+  GENERIC_ROLE_MAPPINGS_GROUP_CLAIM: "groups"
+  GENERIC_ROLE_MAPPINGS_ROLES: "{'proxy_admin': ['skip-admins']}"
+  GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE: "internal_user_viewer"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -50,6 +55,11 @@ data:
           identifiers:
             name: System - OAuth2 Provider - Scopes
           required: true
+
+      # skip-admins werden in LiteLLM proxy_admin (GENERIC_ROLE_MAPPINGS_*)
+{{ include "skip.sso.adminGroup" . | indent 6 }}
+{{ include "skip.sso.groupsScope" . | indent 6 }}
+
       - model: authentik_providers_oauth2.oauth2provider
         id: litellm-provider
         identifiers:
@@ -70,6 +80,7 @@ data:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+            - !KeyOf skip-groups-scope
       - model: authentik_core.application
         identifiers:
           slug: litellm
