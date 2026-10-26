@@ -40,7 +40,7 @@ skip-web:
   enabled: true
   secret:
     oidcClientId: skip-platform  # wie sso.skipPlatform.clientId (deploy/infrastructure)
-    oidcClientSecret: "changme"         # überschreiben mit --set (SKIP_OIDC_CLIENT_SECRET)
+    oidcClientSecret: "changeme"         # überschreiben mit --set (SKIP_OIDC_CLIENT_SECRET)
 
 
 # capability-operator
