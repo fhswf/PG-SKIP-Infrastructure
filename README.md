@@ -1,16 +1,56 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 09.10.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 26.10.2026
 
 ---
 
 ## Änderungen (25.10.2026)
 
-- **Platform-Infra-Chart, Stufe 1 (`feat/integrate-infra-chart`):** Das
+- **Authentik, SSO, LiteLLM und RGD eingeschaltet (direkt auf `main`, 20:19 bis 20:39 Uhr):**
+  In `apps/core/infrastructure/values-prod.yaml` sind jetzt Authentik,
+  SSO (`sso.skipPlatform`, `sso.litellm`), LiteLLM, KRO/Application-RGD
+  sowie die Ingresses von Silo und Qdrant eingeschaltet. Das überholt die
+  Aussage im Eintrag „Platform-Infra-Chart“ weiter unten, Authentik,
+  LiteLLM, SSO und RGD folgten erst später. Alle Pods in `skip-infra` laufen. **Achtung:** Die
+  Secrets wurden dabei nicht vorher angelegt, sondern vom Chart aus den
+  Platzhaltern `changeme` / `sk-change-me` erzeugt (Authentik-`secret_key`,
+  OIDC-Secrets, Authentik-API-Token, LiteLLM-Master-Key, im `control-plane`
+  zusätzlich S3-, Qdrant- und OIDC-Werte). Diese sind öffentlich bekannt und
+  müssen ersetzt werden, siehe „Bekannte Probleme“.
+- **LiteLLM-Migrationsjob unter ArgoCD (`values.yaml`):** `litellm.migrationJob`
+  nutzt statt der Helm-Hooks die ArgoCD-Hook-Annotationen (`hook: Sync`,
+  `hook-delete-policy: BeforeHookCreation`, `sync-wave: "1"`).
+- **URLs korrigiert (`values-prod.yaml`):** Hosts jetzt
+  `auth.172-17-204-135.sslip.io` und `litellm.172-17-204-135.sslip.io`,
+  `PROXY_BASE_URL` `http://litellm.172-17-204-135.sslip.io:30080` (HTTP über
+  Traefik-NodePort). Vorher falsche Werte (`127.17.…`, `:8080`, Port an
+  falscher Stelle) aus den Commits `e41b53c`, `1a259de`, `ed3b83f`; behoben in
+  `b0db415` und `b8981cb`. Noch offen: `silo.ingress.host` und
+  `qdrant.ingress.host` stehen auf `*.localhost`.
+- **Infra-Chart `skip-infra` (PR #24, Basti):** Das Chart (Subcharts
+  `postgres`, `silo`, `qdrant`, `authentik` 2026.8.4, `litellm-helm` 1.106.0,
+  Templates `application-rgd.yaml`, `litellm-sso.yaml`,
+  `skip-platform-sso.yaml`) wurde aus `release/v0.1.0` der Platform in
+  `apps/core/infrastructure/` kopiert, Application
+  `argocd/core/infrastructure.yaml`. Erste Inbetriebnahme siehe unten.
+- **Control-plane (PR #21 und #22, `feat/integrate-control-plane`):**
+  Apps-Chart `skip-control-plane` unter `apps/services/control-plane/`
+  (`skip-api`, `skip-web`, `capability-operator`, CRD `capabilityclaims`),
+  Application `argocd/core/control-planes.yaml` (Namespace `control-plane`,
+  Host `skip.172-17-204-135.sslip.io`). In PR #21 wurden Tippfehler und der
+  Values-Dateiname der Application korrigiert und `.idea` aus Git genommen
+  (`.gitignore`). Die Images laufen mit `tag: latest`, die Secrets stehen noch
+  auf `changeme`, Namespace `team-data` fehlt. Details und Analyse:
+  `reports/2026-10-26-analyse-aenderungen-25-10.md`.
+- **Prozess:** Die Commits ab 20:19 Uhr gingen ohne PR direkt auf `main`
+  und wurden von ArgoCD sofort angewendet (`selfHeal`). Neue Arbeit weiter nur
+  über Feature-Branch und PR.
+
+- **Platform-Infra-Chart, erste Inbetriebnahme (`feat/integrate-infra-chart`):** Das
   Chart `skip-infra` liegt unter `apps/core/infrastructure/` (Application
   `skip-infra`, Namespace `skip-infra`). In `values-prod.yaml` sind vorerst
   nur Postgres, Silo und Qdrant eingeschaltet; Authentik, LiteLLM, die
-  SSO-Templates und die Application-RGD folgen in weiteren Stufen. Die
+  SSO-Templates und die Application-RGD folgten in späteren Schritten (siehe oben). Die
   `changeme`-Passwörter sind entfernt, das Chart erzeugt sie selbst. Weil
   ArgoCD ohne Cluster-Zugriff rendert (`lookup` leer), steht in der
   Application `ignoreDifferences` auf `Secret/data` mit
@@ -18,7 +58,7 @@
   danach nicht überschrieben. Außerdem die Domain-Einrückung
   (`platform.domain`) und den Dateinamen `infrastructure.yaml` (Leerzeichen am
   Ende) korrigiert. Die alten Applications `authentik`, `silo` und `litellm`
-  bleiben bis Stufe 3 bestehen.
+  bleiben bis zur Ablösung durch das Platform-Chart bestehen.
 
 - **Ingress-Adresse in Traefik (`fix/traefik-ingress-address`):** Der Service
   `traefik` ist `NodePort` ohne `EXTERNAL-IP`, daher blieben normale
@@ -1623,6 +1663,10 @@ Zertifikat für die Clients erreichbar bzw. vertrauenswürdig sind.
 | LiteLLM-Pod: `CreateContainerConfigError` | `litellm-secret` fehlt im Namespace `litellm` | Secret manuell anlegen (Phase 9.1) |
 | Silo-Pod: `CreateContainerConfigError` | `silo-secret` fehlt im Namespace `silo` | Secret manuell anlegen (Phase 10.1) |
 | Authentik-Pods: `CreateContainerConfigError` | `authentik-secret` bzw. `authentik-postgres-secret` fehlt im Namespace `authentik` | Secrets anlegen (Phase 12.1) |
+| Secrets in `skip-infra` / `control-plane` enthalten `changeme` bzw. `sk-change-me` | `values-prod.yaml` enthält Platzhalter, das Chart hat die Secrets beim Einschalten so erzeugt | Zufallswerte auf dem Server erzeugen und Secrets ersetzen, Pods neu starten; Authentik-`secret_key` zuerst (danach nicht mehr ändern). Platzhalter nicht committen (Weg: `existingSecret`, später SealedSecrets) |
+| Silo/Qdrant-Ingress nur mit Host-Header erreichbar | `silo.ingress.host` / `qdrant.ingress.host` stehen auf `*.localhost` | Hosts auf `silo.`/`qdrant.172-17-204-135.sslip.io` setzen |
+| `skip-api` kann keine Apps ausrollen | Namespace `team-data` fehlt, Secrets zeigen nicht auf echte Silo-/Qdrant-/LiteLLM-Werte | Namespace anlegen, Secrets umstellen |
+| Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications und Namespaces `authentik`, `silo`, `minio` entfernen |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
