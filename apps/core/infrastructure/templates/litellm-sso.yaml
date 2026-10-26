@@ -23,12 +23,7 @@ data:
   GENERIC_AUTHORIZATION_ENDPOINT: {{ printf "%s/application/o/authorize/" $authUrl | quote }}
   GENERIC_TOKEN_ENDPOINT: {{ printf "%s/application/o/token/" $authInternal | quote }}
   GENERIC_USERINFO_ENDPOINT: {{ printf "%s/application/o/userinfo/" $authInternal | quote }}
-  GENERIC_SCOPE: "openid profile email groups"
-  # Rollen aus Authentik-Gruppen; wird bei jedem Login neu gesetzt.
-  # Nur proxy_admin darf Modelle/Provider in der UI anlegen.
-  GENERIC_ROLE_MAPPINGS_GROUP_CLAIM: "groups"
-  GENERIC_ROLE_MAPPINGS_ROLES: "{'proxy_admin': ['skip-admins']}"
-  GENERIC_ROLE_MAPPINGS_DEFAULT_ROLE: "proxy_admin"
+  # Scope und Rollen-Mapping: litellm.envVars (values*.yaml)
 ---
 apiVersion: v1
 kind: ConfigMap
