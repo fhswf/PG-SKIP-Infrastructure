@@ -1,8 +1,62 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 26.10.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 27.10.2026
 
 ---
+
+## Änderungen (26.10.2026)
+
+Alle Commits dieses Tages kamen direkt auf `main` (Basti), ohne PR. ArgoCD hat
+sie jeweils sofort angewendet; Stand im Cluster: alle Applications auf
+`c4853f2` synchronisiert.
+
+- **Öffentlicher Port der Plattform-URLs (`e99953b`, `d4a2580`):**
+  `platform.port: "30080"` in `apps/core/infrastructure/values-prod.yaml` und
+  `global.platform.port: "30080"` in `apps/services/control-plane/values-prod.yaml`,
+  zusätzlich als `helm.parameters` in `argocd/core/infrastructure.yaml` und
+  `argocd/core/control-planes.yaml` (der Wert steht damit doppelt und muss an
+  beiden Stellen gleich bleiben). Der Port fließt in die Redirect-URIs des
+  Authentik-OIDC-Providers, in `ORIGIN` von `skip-web`, `APPS_PUBLIC_PORT` von
+  `skip-api` und die OIDC-Issuer-URL. `templates/litellm-sso.yaml` kommt jetzt
+  auch mit leerem Port zurecht (vorher fehlerhafte URL).
+- **Template-Quelle von `skip-api` (`c7ba1a8`):** In
+  `apps/services/control-plane/skip-api/values.yaml` ist der Katalog-Pfad
+  angepasst (`builtin` aus dem Image, optionale GitHub-Quelle
+  `fhswf/PG-SKIP-Platform` mit gepinntem `ref`); die Chart-Pakete unter
+  `charts/*.tgz` wurden neu gebaut. Außerdem `pullPolicy: Always` für die
+  Platform-Images, weil sie mit `tag: latest` laufen (sonst bleibt das alte
+  Image im Node-Cache).
+- **LiteLLM-Rollen über Authentik-Gruppen (`b7ee754`, `cecf505`, `c7b8a4a`):**
+  Neue gemeinsame Blueprint-Bausteine in `templates/_sso.tpl` (Gruppe
+  `skip-admins`, Scope `groups`), von `litellm-sso.yaml` und
+  `skip-platform-sso.yaml` genutzt. Mitglieder von `skip-admins` werden in
+  LiteLLM `proxy_admin`, alle anderen SSO-Benutzer `internal_user_viewer`
+  (`litellm.envVars` `GENERIC_SCOPE`, `GENERIC_ROLE_MAPPINGS_*`). Die
+  Rollen werden bei jedem Login neu gesetzt. Der LiteLLM-Chart startet den Pod
+  nicht bei Änderungen an der ConfigMap `skip-litellm-sso`; dafür gibt es
+  `litellm.podAnnotations.skip/sso-config-rev` (hochzählen) oder
+  `kubectl -n skip-infra rollout restart deploy/skip-litellm`. Details:
+  `apps/core/authentik/README.md`, Abschnitt „LiteLLM-Rollen“.
+- **Secrets-Platzhalter angepasst (`c4853f2`):** In
+  `apps/services/control-plane/values-prod.yaml` stehen jetzt
+  `oidcClientSecret: "changeme"` (vorher Tippfehler `changme`) und
+  `litellmMasterKey: "sk-change-me"` (muss dem LiteLLM-Master-Key entsprechen).
+  Das sind weiterhin öffentlich bekannte Platzhalter, keine echten Secrets.
+- **Plattform läuft Ende-zu-Ende (im Cluster beobachtet):** Mit dem Konto
+  `akadmin` wurden über `skip-web` und `skip-api` Test-Apps ausgerollt:
+  Namespace `user-akadmin` mit den KRO-Applications `my-open-webui-neuertest`
+  (Open WebUI v0.6.15 + Postgres 16, inkl. `CapabilityClaim` `llm-access`
+  `Provisioned`) und `test-quality-check-vision` (Image
+  `pg-skip-applications/vision:latest`, 40Gi-PVC). Die Ingresses liegen unter
+  `*.user-akadmin.apps.172-17-204-135.sslip.io`. Der Namespace `team-data`
+  existiert weiterhin nicht, die Apps laufen in Benutzer-Namespaces.
+- **Pod-Neustarts:** `skip-litellm` ist am 26.10. ca. 20:37 neu gestartet
+  (passt zu den Rollen-Änderungen), `skip-qdrant-0` und `skip-silo-0` um
+  ca. 22:14. Zum Grund der letzten beiden gibt es keinen Commit; vermutlich
+  manuell im Cluster.
+- **Bekannt offen:** Secrets enthalten weiterhin Platzhalter, `silo` und
+  `qdrant` stehen auf `*.localhost`, alte Applications `authentik` und `silo`
+  sowie `minio-0` hängen weiter, siehe „Bekannte Probleme“.
 
 ## Änderungen (25.10.2026)
 
@@ -1665,7 +1719,7 @@ Zertifikat für die Clients erreichbar bzw. vertrauenswürdig sind.
 | Authentik-Pods: `CreateContainerConfigError` | `authentik-secret` bzw. `authentik-postgres-secret` fehlt im Namespace `authentik` | Secrets anlegen (Phase 12.1) |
 | Secrets in `skip-infra` / `control-plane` enthalten `changeme` bzw. `sk-change-me` | `values-prod.yaml` enthält Platzhalter, das Chart hat die Secrets beim Einschalten so erzeugt | Zufallswerte auf dem Server erzeugen und Secrets ersetzen, Pods neu starten; Authentik-`secret_key` zuerst (danach nicht mehr ändern). Platzhalter nicht committen (Weg: `existingSecret`, später SealedSecrets) |
 | Silo/Qdrant-Ingress nur mit Host-Header erreichbar | `silo.ingress.host` / `qdrant.ingress.host` stehen auf `*.localhost` | Hosts auf `silo.`/`qdrant.172-17-204-135.sslip.io` setzen |
-| `skip-api` kann keine Apps ausrollen | Namespace `team-data` fehlt, Secrets zeigen nicht auf echte Silo-/Qdrant-/LiteLLM-Werte | Namespace anlegen, Secrets umstellen |
+| `control-plane`-Secrets passen nicht zu den Infra-Secrets | Werte in `values-prod.yaml` sind Platzhalter (`changeme`), `S3_*`, `QDRANT_API_KEY`, `LITELLM_MASTER_KEY`, `AUTHENTIK_API_TOKEN` stimmen nicht mit `skip-infra` überein; Namespace `team-data` fehlt | Secrets auf die echten Werte umstellen, Namespace anlegen. Test-Apps laufen bereits in `user-akadmin` |
 | Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications und Namespaces `authentik`, `silo`, `minio` entfernen |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
