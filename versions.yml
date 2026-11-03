@@ -36,30 +36,12 @@ kro:
   chart_version: "0.4.1"
   app_version: "0.4.1"
 
-authentik:
-  manifest: "apps/core/authentik/helmrelease.yaml"
-  chart_version: "2026.8.3"
-  app_version: "2026.8.3"
-
-authentik_postgres:
-  manifest: "apps/core/authentik/postgres.yaml"
-  container: "postgres"
-  version: "17.6-alpine"
-  image: "docker.io/library/postgres@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"
-
 litellm:
   manifest: "apps/services/litellm/deployment.yaml"
   container: "litellm"
   version: "v1.90.3"
   image: "ghcr.io/berriai/litellm:v1.90.3"
   observed_digest: "sha256:e4b91a2de9367ab0987baaa767b2283390badd5a361357993de1a05f027edc22"
-
-silo:
-  manifest: "apps/services/silo/statefulset.yaml"
-  container: "silo"
-  version: "RELEASE.2026-09-16T00-00-00Z"
-  image: "docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z"
-  observed_digest: "sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46"
 
 # MinIO wurde am 26.09.2026 durch Silo (pgsty-Fork von MinIO, siehe README)
 # ersetzt. Der folgende Eintrag bleibt als historischer Stand zur Referenz

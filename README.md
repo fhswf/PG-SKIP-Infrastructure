@@ -1,8 +1,20 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 27.10.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 03.11.2026
 
 ---
+
+## Änderungen (03.11.2026)
+
+- **Alte Applications `authentik` und `silo` entfernt:** `argocd/core/authentik.yaml`,
+  `argocd/core/silo.yaml`, `apps/core/authentik/` und `apps/services/silo/`
+  sowie die zugehörigen Einträge in `versions.yml` sind gelöscht. Beide
+  Dienste laufen jetzt nur noch über `skip-infra`. Die Pods in
+  `CreateContainerConfigError` (Secrets nie angelegt) verschwinden, sobald
+  ArgoCD die Ressourcen prunt. Die Namespaces `authentik`, `silo`, `minio`
+  samt PVCs (`data-authentik-postgres-0`, `data-silo-0`, `data-minio-0`)
+  und `minio-0` werden danach von Hand entfernt (ArgoCD löscht sie nicht).
+  Der Abschnitt „LiteLLM-Rollen“ zog nach `apps/core/infrastructure/README.md`.
 
 ## Änderungen (26.10.2026)
 
@@ -36,7 +48,7 @@ sie jeweils sofort angewendet; Stand im Cluster: alle Applications auf
   nicht bei Änderungen an der ConfigMap `skip-litellm-sso`; dafür gibt es
   `litellm.podAnnotations.skip/sso-config-rev` (hochzählen) oder
   `kubectl -n skip-infra rollout restart deploy/skip-litellm`. Details:
-  `apps/core/authentik/README.md`, Abschnitt „LiteLLM-Rollen“.
+  `apps/core/infrastructure/README.md`, Abschnitt „LiteLLM-Rollen“.
 - **Secrets-Platzhalter angepasst (`c4853f2`):** In
   `apps/services/control-plane/values-prod.yaml` stehen jetzt
   `oidcClientSecret: "changeme"` (vorher Tippfehler `changme`) und
@@ -1720,7 +1732,7 @@ Zertifikat für die Clients erreichbar bzw. vertrauenswürdig sind.
 | Secrets in `skip-infra` / `control-plane` enthalten `changeme` bzw. `sk-change-me` | `values-prod.yaml` enthält Platzhalter, das Chart hat die Secrets beim Einschalten so erzeugt | Zufallswerte auf dem Server erzeugen und Secrets ersetzen, Pods neu starten; Authentik-`secret_key` zuerst (danach nicht mehr ändern). Platzhalter nicht committen (Weg: `existingSecret`, später SealedSecrets) |
 | Silo/Qdrant-Ingress nur mit Host-Header erreichbar | `silo.ingress.host` / `qdrant.ingress.host` stehen auf `*.localhost` | Hosts auf `silo.`/`qdrant.172-17-204-135.sslip.io` setzen |
 | `control-plane`-Secrets passen nicht zu den Infra-Secrets | Werte in `values-prod.yaml` sind Platzhalter (`changeme`), `S3_*`, `QDRANT_API_KEY`, `LITELLM_MASTER_KEY`, `AUTHENTIK_API_TOKEN` stimmen nicht mit `skip-infra` überein; Namespace `team-data` fehlt | Secrets auf die echten Werte umstellen, Namespace anlegen. Test-Apps laufen bereits in `user-akadmin` |
-| Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications und Namespaces `authentik`, `silo`, `minio` entfernen |
+| Alte Applications `authentik` und `silo` bleiben `Progressing`, `minio-0` im Fehler | Secrets `authentik-secret`, `silo-secret`, `minio-secret` nie angelegt; durch `skip-infra` ersetzt | Applications sind aus dem Repo entfernt (03.11.); danach Namespaces `authentik`, `silo`, `minio` samt PVCs von Hand löschen |
 | `kubeseal`: `no key could decrypt secret` | `SealedSecret` wurde gegen den Public Key eines anderen Clusters versiegelt | Neu versiegeln mit `--controller-name=sealed-secrets --controller-namespace=sealed-secrets` gegen den aktuellen Ziel-Cluster (Phase 11.4) |
 | `kubeseal --fetch-cert` liefert Fehler/leer | Controller noch nicht `Running`, oder `--controller-namespace` falsch | `kubectl get pods -n sealed-secrets` prüfen (Phase 11.2), Namespace-Flag kontrollieren |
 
