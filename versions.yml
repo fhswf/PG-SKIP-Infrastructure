@@ -36,13 +36,6 @@ kro:
   chart_version: "0.4.1"
   app_version: "0.4.1"
 
-litellm:
-  manifest: "apps/services/litellm/deployment.yaml"
-  container: "litellm"
-  version: "v1.90.3"
-  image: "ghcr.io/berriai/litellm:v1.90.3"
-  observed_digest: "sha256:e4b91a2de9367ab0987baaa767b2283390badd5a361357993de1a05f027edc22"
-
 # MinIO wurde am 26.09.2026 durch Silo (pgsty-Fork von MinIO, siehe README)
 # ersetzt. Der folgende Eintrag bleibt als historischer Stand zur Referenz
 # auskommentiert; sync/check ignorieren diesen Kommentarblock.

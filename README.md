@@ -1,6 +1,17 @@
 # FH-Server: Setup-Anleitung
 
-> Team 1 – AI Infrastructure & Operations | Stand: 03.11.2026
+> Team 1 – AI Infrastructure & Operations | Stand: 04.11.2026
+
+---
+
+## Änderungen (04.11.2026)
+
+- **Alte Application `litellm` entfernt:** `argocd/core/litellm.yaml`,
+  `apps/services/litellm/` und der Eintrag in `versions.yml` sind gelöscht.
+  Die alte Instanz hatte keine Funktion; LiteLLM läuft nur noch über
+  `skip-infra` (`litellm.172-17-204-135.sslip.io`). ArgoCD löscht den
+  Namespace `litellm` nicht (kein Finalizer), er wird von Hand entfernt:
+  `sudo -n kubectl delete ns litellm`.
 
 ---
 
